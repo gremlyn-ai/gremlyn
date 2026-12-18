@@ -60,6 +60,13 @@ what is usually missing in its code:
 
 - **Measured** is `observed/injected`. A `0/0` scenario never called a tool, so nothing was
   tested. It shows ⚠️, as a setup problem, and never as a score.
+- With `--repeat`, the score cell adds the pass count and its 95% interval
+  (`1 of 3 runs passed (95%: 6–79%)`). Runs that disagree make the scenario **inconclusive**:
+  ⚠️, a warning annotation on its config line, and no failure unless the config's run uses
+  `--strict-stability`.
+- A scenario whose control run (`control: true`) failed too is ⚠️ "fails without faults": the
+  agent fails without any gremlin, which is not a resilience finding. Its annotation is a
+  warning.
 - **📉** marks a drop of 10 points or more against the base branch. Smaller moves are within
   normal run-to-run variation.
 
