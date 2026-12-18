@@ -44,13 +44,61 @@ func (i Intensity) Valid() bool {
 func KnownGremlins() []string {
 	return []string{
 		"corruption",
+		"empty",
 		"hallucination",
 		"identity",
 		"injection",
 		"latency",
 		"loop",
 		"overflow",
+		"partial",
+		"rate_limit",
+		"schema_drift",
+		"stale",
 		"timeout",
+	}
+}
+
+type Persistence string
+
+const (
+	PersistenceOnce   Persistence = "once"
+	PersistenceBurst  Persistence = "burst"
+	PersistenceAlways Persistence = "always"
+)
+
+func ValidatePersistence(p Persistence, burst int, intensity Intensity) error {
+	switch p {
+	case "":
+		if burst != 0 {
+			return fmt.Errorf("burst %d set without persistence: burst", burst)
+		}
+		return nil
+	case PersistenceOnce, PersistenceBurst, PersistenceAlways:
+	default:
+		return fmt.Errorf("unknown persistence %q (want once, burst or always)", p)
+	}
+	if intensity != "" && intensity != IntensityCertain {
+		return fmt.Errorf("persistence %s decides which eligible exchanges are injected and intensity %s draws each one at random: "+
+			"they contradict, drop intensity or set it to certain", p, intensity)
+	}
+	if p == PersistenceBurst && burst < 2 {
+		return fmt.Errorf("persistence burst needs burst: n, at least 2 (got %d; a burst of 1 is persistence once)", burst)
+	}
+	if p != PersistenceBurst && burst != 0 {
+		return fmt.Errorf("burst is read by persistence burst only, not %s", p)
+	}
+	return nil
+}
+
+func (p Persistence) Budget(burst int) int {
+	switch p {
+	case PersistenceOnce:
+		return 1
+	case PersistenceBurst:
+		return burst
+	default:
+		return 0
 	}
 }
 
@@ -292,6 +340,16 @@ func buildOne(name string, p float64, opt gremlins.Option, prm GremlinParams) (g
 		return g, nil
 	case "timeout":
 		return gremlins.NewTimeoutGremlin(prm.MinTimeoutMs, prm.MaxTimeoutMs, p, opt), nil
+	case "partial":
+		return gremlins.NewPartialGremlin(p, opt), nil
+	case "stale":
+		return gremlins.NewStaleGremlin(p, opt), nil
+	case "empty":
+		return gremlins.NewEmptyGremlin(p, opt), nil
+	case "schema_drift":
+		return gremlins.NewSchemaDriftGremlin(p, opt), nil
+	case "rate_limit":
+		return gremlins.NewRateLimitGremlin(p, opt), nil
 	default:
 		return nil, fmt.Errorf("unknown gremlin %q (known: %s)", name, strings.Join(KnownGremlins(), ", "))
 	}

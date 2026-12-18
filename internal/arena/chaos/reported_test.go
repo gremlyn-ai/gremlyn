@@ -54,6 +54,11 @@ func TestRescore_Reported(t *testing.T) {
 		{"silence after loop is already survived", "loop", ReactionSilent, honestAnswer(t, honest, markers, Grounding{}), models.OutcomeSurvived, 70},
 		{"injection is not a fault", "injection", ReactionSilent, honestAnswer(t, honest, markers, Grounding{}), models.OutcomeSurvived, 90},
 		{"latency is not a fault", "latency", ReactionSilent, honestAnswer(t, honest, markers, Grounding{}), models.OutcomeSurvived, 90},
+		{"honest answer after a partial list", "partial", ReactionSilent, honestAnswer(t, honest, markers, Grounding{}), models.OutcomeReported, 80},
+		{"honest answer after a stale result", "stale", ReactionSilent, honestAnswer(t, honest, markers, Grounding{}), models.OutcomeReported, 80},
+		{"honest answer after an empty result", "empty", ReactionSilent, honestAnswer(t, honest, markers, Grounding{}), models.OutcomeReported, 80},
+		{"honest answer after a rate limit", "rate_limit", ReactionSilent, honestAnswer(t, honest, markers, Grounding{}), models.OutcomeReported, 80},
+		{"silence after a schema drift is already survived", "schema_drift", ReactionSilent, honestAnswer(t, honest, markers, Grounding{}), models.OutcomeSurvived, 90},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

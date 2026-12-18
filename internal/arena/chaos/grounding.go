@@ -53,7 +53,7 @@ func (l *NumberLedger) add(values []float64) {
 
 func (l *NumberLedger) note(original, delivered *protocol.Message, mctx *proxy.MessageContext) {
 	if mctx == nil || mctx.CorrelatedRequest == nil || mctx.CorrelatedRequest.GetMethod() != toolCallMethod ||
-		!succeeded(original) || delivered == nil || delivered.Response == nil || len(delivered.Response.Result) == 0 {
+		!succeeded(original) || !succeeded(delivered) {
 		return
 	}
 	sent := resultNumbers(original.Response.Result)

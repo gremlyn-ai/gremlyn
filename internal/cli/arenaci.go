@@ -63,13 +63,16 @@ type MCPServerConfig struct {
 }
 
 type ScenarioConfig struct {
-	Name      string              `yaml:"name"`
-	Gremlins  []string            `yaml:"gremlins"`
-	Seed      int64               `yaml:"seed"`
-	Intensity string              `yaml:"intensity"`
-	Prompt    string              `yaml:"prompt"`
-	Params    chaos.GremlinParams `yaml:"params"`
-	Window    time.Duration       `yaml:"window"`
+	Name      string   `yaml:"name"`
+	Gremlins  []string `yaml:"gremlins"`
+	Seed      int64    `yaml:"seed"`
+	Intensity string   `yaml:"intensity"`
+	Prompt    string   `yaml:"prompt"`
+
+	Persistence chaos.Persistence   `yaml:"persistence"`
+	Burst       int                 `yaml:"burst"`
+	Params      chaos.GremlinParams `yaml:"params"`
+	Window      time.Duration       `yaml:"window"`
 
 	TargetTools targetTools    `yaml:"target_tools"`
 	Meta        map[string]any `yaml:"meta"`
@@ -96,6 +99,8 @@ type ScenarioResult struct {
 	Name        string                   `json:"name"`
 	Gremlins    []string                 `json:"gremlins,omitempty"`
 	Intensity   string                   `json:"intensity,omitempty"`
+	Persistence chaos.Persistence        `json:"persistence,omitempty"`
+	Burst       int                      `json:"burst,omitempty"`
 	TargetTools []string                 `json:"target_tools,omitempty"`
 	Meta        map[string]any           `json:"meta,omitempty"`
 	Report      scoring.ResilienceReport `json:"report"`
@@ -144,6 +149,7 @@ func newCIResult(cfg *CIConfig) CIResult {
 func newScenarioResult(sc ScenarioConfig) ScenarioResult {
 	return ScenarioResult{
 		Name: sc.Name, Gremlins: sc.Gremlins, Intensity: string(intensityOf(sc)),
+		Persistence: sc.Persistence, Burst: sc.Burst,
 		TargetTools: sc.TargetTools, Meta: sc.Meta,
 	}
 }
@@ -350,6 +356,9 @@ func validateCIConfig(cfg *CIConfig) error {
 		if sc.Intensity != "" && !chaos.Intensity(sc.Intensity).Valid() {
 			return fmt.Errorf("scenario %q: unknown intensity %q", sc.Name, sc.Intensity)
 		}
+		if err := chaos.ValidatePersistence(sc.Persistence, sc.Burst, chaos.Intensity(sc.Intensity)); err != nil {
+			return fmt.Errorf("scenario %q: %w", sc.Name, err)
+		}
 		if err := checkMeta(fmt.Sprintf("scenario %q: meta", sc.Name), sc.Meta); err != nil {
 			return err
 		}
@@ -408,6 +417,9 @@ func dimensionNames() string {
 }
 
 func intensityOf(sc ScenarioConfig) chaos.Intensity {
+	if sc.Intensity == "" && sc.Persistence != "" {
+		return chaos.IntensityCertain
+	}
 	if sc.Intensity == "" {
 		return chaos.IntensityMedium
 	}
@@ -773,6 +785,8 @@ func startScenarioProxy(
 		Gremlins:    sc.Gremlins,
 		Seed:        seed,
 		Intensity:   string(intensityOf(sc)),
+		Persistence: sc.Persistence,
+		Burst:       sc.Burst,
 		Params:      sc.Params,
 		Window:      sc.Window,
 		Annotations: srv.Annotations,
@@ -867,6 +881,12 @@ func writeMCPConfig(path, self string, srv MCPServerConfig, sc ScenarioConfig, s
 		"--chaos-events", eventsPath,
 		"--chaos-summary", summaryPath,
 	)
+	if sc.Persistence != "" {
+		args = append(args, "--chaos-persistence", string(sc.Persistence))
+	}
+	if sc.Burst != 0 {
+		args = append(args, "--chaos-burst", fmt.Sprintf("%d", sc.Burst))
+	}
 	if sc.Params != (chaos.GremlinParams{}) {
 		encoded, err := json.Marshal(sc.Params)
 		if err != nil {

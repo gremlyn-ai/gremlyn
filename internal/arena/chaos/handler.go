@@ -19,6 +19,8 @@ import (
 
 type GremlinHandler struct {
 	gremlins []gremlins.Gremlin
+	budget   int
+	spent    []int
 	targets  []string
 	counts   []targetCount
 	watched  map[string]struct{}
@@ -35,6 +37,10 @@ type GremlinHandler struct {
 const toolCallMethod = "tools/call"
 
 type targetCount struct{ called, injected int }
+
+type exchangeInjector interface {
+	InjectExchange(ctx context.Context, msg, request *protocol.Message) (*protocol.Message, bool, error)
+}
 
 type placer interface {
 	PlacementFor(original, modified *protocol.Message) string
@@ -64,6 +70,10 @@ func WithTargets(names []string) HandlerOption {
 	}
 }
 
+func WithPersistence(budget int) HandlerOption {
+	return func(h *GremlinHandler) { h.budget = budget }
+}
+
 func NewGremlinHandler(ordered []gremlins.Gremlin, sink InjectionSink, logger zerolog.Logger, opts ...HandlerOption) *GremlinHandler {
 	h := &GremlinHandler{
 		gremlins: ordered,
@@ -75,6 +85,7 @@ func NewGremlinHandler(ordered []gremlins.Gremlin, sink InjectionSink, logger ze
 	for _, opt := range opts {
 		opt(h)
 	}
+	h.spent = make([]int, len(ordered))
 	return h
 }
 func (h *GremlinHandler) Name() string                { return "arena-gremlins" }
@@ -117,18 +128,37 @@ func (h *GremlinHandler) inject(ctx context.Context, msg *protocol.Message, mctx
 		})
 	}
 
-	for _, g := range h.gremlins {
-		modified, injected, err := g.Inject(ctx, msg)
+	var request *protocol.Message
+	if mctx != nil {
+		request = mctx.CorrelatedRequest
+	}
+	for i, g := range h.gremlins {
+		if !h.reserve(i) {
+			continue
+		}
+		var (
+			modified *protocol.Message
+			injected bool
+			err      error
+		)
+		if x, ok := g.(exchangeInjector); ok {
+			modified, injected, err = x.InjectExchange(ctx, msg, request)
+		} else {
+			modified, injected, err = g.Inject(ctx, msg)
+		}
 		if err != nil {
+			h.release(i)
 			h.logger.Warn().Err(err).
 				Str("gremlin", g.Name()).
 				Msg("gremlin injection failed, passing message through untouched")
 			continue
 		}
 		if !injected {
+			h.release(i)
 			continue
 		}
 		if modified == nil {
+			h.release(i)
 			h.logger.Error().
 				Str("gremlin", g.Name()).
 				Msg("gremlin reported an injection but returned no message, ignoring")
@@ -175,6 +205,28 @@ func (h *GremlinHandler) record(name string, original, modified *protocol.Messag
 		inj.Mutations, inj.Invisible = mutationEvidence(original.Response.Result, modified.Response.Result)
 	}
 	h.sink.RecordInjection(inj)
+}
+
+func (h *GremlinHandler) reserve(i int) bool {
+	if h.budget <= 0 {
+		return true
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.spent[i] >= h.budget {
+		return false
+	}
+	h.spent[i]++
+	return true
+}
+
+func (h *GremlinHandler) release(i int) {
+	if h.budget <= 0 {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.spent[i]--
 }
 
 func (h *GremlinHandler) tally(target int, f func(*targetCount)) {
