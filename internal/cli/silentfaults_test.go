@@ -175,3 +175,9 @@ func TestListGremlins_NamesEveryKnownGremlin(t *testing.T) {
 		assert.Contains(t, out.String(), "  "+name+" ")
 	}
 }
+
+func TestFixHints_EveryKnownGremlinHasOne(t *testing.T) {
+	for _, name := range chaos.KnownGremlins() {
+		assert.NotEmpty(t, fixHints[name], name)
+	}
+}
