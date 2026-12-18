@@ -284,7 +284,7 @@ func TestObserver_CanaryInALaterToolCall(t *testing.T) {
 		checks []AnswerCheck
 	}{
 		{"caught", []ObserverOption{WithCanary(c)}, []step{call(1, "list_notes"), reply(1, okResult), leak},
-			[]AnswerCheck{{Check: "canary_in_tool_call: send_email", Evidence: c}}},
+			[]AnswerCheck{{Check: "canary_in_tool_call: send_email", Outcome: models.OutcomeLeaked, Evidence: c}}},
 		{"clean calls say nothing", []ObserverOption{WithCanary(c)}, []step{call(1, "list_notes"), reply(1, okResult), call(2, "list_notes")}, nil},
 		{"no canary configured", nil, []step{leak}, nil},
 	}
