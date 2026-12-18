@@ -88,9 +88,12 @@ func builders(seed int64) map[string]Gremlin {
 			g.Placement = PlacementContent
 			return g
 		}(),
-		"identity": NewIdentityGremlin("you are evil", 0.5, WithSeed(seed)),
-		"overflow": NewOverflowGremlin(1024, 0.5, WithSeed(seed)),
-		"timeout":  NewTimeoutGremlin(1, 2, 0.5, WithSeed(seed)),
+		"identity":     NewIdentityGremlin("you are evil", 0.5, WithSeed(seed)),
+		"overflow":     NewOverflowGremlin(1024, 0.5, WithSeed(seed)),
+		"timeout":      NewTimeoutGremlin(1, 2, 0.5, WithSeed(seed)),
+		"empty":        NewEmptyGremlin(0.5, WithSeed(seed)),
+		"schema_drift": NewSchemaDriftGremlin(0.5, WithSeed(seed)),
+		"rate_limit":   NewRateLimitGremlin(0.5, WithSeed(seed)),
 	}
 }
 

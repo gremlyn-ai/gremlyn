@@ -19,7 +19,7 @@ const (
 )
 
 func VisibilityCheckedGremlins() []string {
-	return []string{"corruption"}
+	return []string{"corruption", "empty", "partial", "schema_drift", "stale"}
 }
 
 func mutationEvidence(before, after json.RawMessage) ([]models.Mutation, bool) {

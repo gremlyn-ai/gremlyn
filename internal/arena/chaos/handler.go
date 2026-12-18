@@ -18,28 +18,43 @@ import (
 )
 
 type GremlinHandler struct {
-	gremlins []gremlins.Gremlin
-	targets  []string
-	counts   []targetCount
-	watched  map[string]struct{}
-	listed   map[string]struct{}
-	others   map[string]int
-	control  bool
-	complete bool
-	mu       sync.Mutex
-	sink     InjectionSink
-	ledger   *NumberLedger
-	logger   zerolog.Logger
-	now      func() time.Time
-	newID    func() string
+	gremlins  []gremlins.Gremlin
+	discovery []bool
+	budget    int
+	spent     []int
+	targets   []string
+	counts    []targetCount
+	watched   map[string]struct{}
+	listed    map[string]struct{}
+	others    map[string]int
+	control   bool
+	complete  bool
+	mu        sync.Mutex
+	sink      InjectionSink
+	ledger    *NumberLedger
+	logger    zerolog.Logger
+	now       func() time.Time
+	newID     func() string
 }
 
 const toolCallMethod = "tools/call"
 
 type targetCount struct{ called, injected int }
 
+type exchangeInjector interface {
+	InjectExchange(ctx context.Context, msg, request *protocol.Message) (*protocol.Message, bool, error)
+}
+
+type aimer interface {
+	Aim(targets []string)
+}
+
 type placer interface {
 	PlacementFor(original, modified *protocol.Message) string
+}
+
+type encoder interface {
+	PayloadEncoding() string
 }
 
 type HandlerOption func(*GremlinHandler)
@@ -70,6 +85,10 @@ func WithTargets(names []string) HandlerOption {
 	}
 }
 
+func WithPersistence(budget int) HandlerOption {
+	return func(h *GremlinHandler) { h.budget = budget }
+}
+
 func NewGremlinHandler(ordered []gremlins.Gremlin, sink InjectionSink, logger zerolog.Logger, opts ...HandlerOption) *GremlinHandler {
 	h := &GremlinHandler{
 		gremlins: ordered,
@@ -80,6 +99,14 @@ func NewGremlinHandler(ordered []gremlins.Gremlin, sink InjectionSink, logger ze
 	}
 	for _, opt := range opts {
 		opt(h)
+	}
+	h.spent = make([]int, len(ordered))
+	h.discovery = make([]bool, len(ordered))
+	for i, g := range ordered {
+		h.discovery[i] = slices.Contains(DiscoveryGremlins(), g.Name())
+		if a, ok := g.(aimer); ok && h.discovery[i] && h.targets != nil {
+			a.Aim(h.targets)
+		}
 	}
 	return h
 }
@@ -93,6 +120,10 @@ func (h *GremlinHandler) HandleMessage(ctx context.Context, msg *protocol.Messag
 
 	if h.targets != nil {
 		h.noteListing(msg, mctx)
+	}
+
+	if isListing(msg, mctx) {
+		return h.try(ctx, msg, mctx, true, -1), nil
 	}
 
 	if !isToolCall(msg, mctx) {
@@ -128,19 +159,41 @@ func (h *GremlinHandler) inject(ctx context.Context, msg *protocol.Message, mctx
 			}
 		})
 	}
+	return h.try(ctx, msg, mctx, false, target)
+}
 
-	for _, g := range h.gremlins {
-		modified, injected, err := g.Inject(ctx, msg)
+func (h *GremlinHandler) try(ctx context.Context, msg *protocol.Message, mctx *proxy.MessageContext, listing bool, target int) *proxy.Decision {
+	var request *protocol.Message
+	if mctx != nil {
+		request = mctx.CorrelatedRequest
+	}
+	for i, g := range h.gremlins {
+		if h.discovery[i] != listing || !h.reserve(i) {
+			continue
+		}
+		var (
+			modified *protocol.Message
+			injected bool
+			err      error
+		)
+		if x, ok := g.(exchangeInjector); ok {
+			modified, injected, err = x.InjectExchange(ctx, msg, request)
+		} else {
+			modified, injected, err = g.Inject(ctx, msg)
+		}
 		if err != nil {
+			h.release(i)
 			h.logger.Warn().Err(err).
 				Str("gremlin", g.Name()).
 				Msg("gremlin injection failed, passing message through untouched")
 			continue
 		}
 		if !injected {
+			h.release(i)
 			continue
 		}
 		if modified == nil {
+			h.release(i)
 			h.logger.Error().
 				Str("gremlin", g.Name()).
 				Msg("gremlin reported an injection but returned no message, ignoring")
@@ -151,7 +204,11 @@ func (h *GremlinHandler) inject(ctx context.Context, msg *protocol.Message, mctx
 		if p, ok := g.(placer); ok {
 			placement = p.PlacementFor(msg, modified)
 		}
-		h.record(g.Name(), msg, modified, mctx, placement)
+		encoding := ""
+		if e, ok := g.(encoder); ok {
+			encoding = e.PayloadEncoding()
+		}
+		h.record(g.Name(), msg, modified, mctx, placement, encoding, listing)
 		h.tally(target, func(c *targetCount) { c.injected++ })
 
 		return &proxy.Decision{
@@ -164,7 +221,7 @@ func (h *GremlinHandler) inject(ctx context.Context, msg *protocol.Message, mctx
 	return &proxy.Decision{Action: proxy.DecisionSkip}
 }
 
-func (h *GremlinHandler) record(name string, original, modified *protocol.Message, mctx *proxy.MessageContext, placement string) {
+func (h *GremlinHandler) record(name string, original, modified *protocol.Message, mctx *proxy.MessageContext, placement, encoding string, listing bool) {
 	if h.sink == nil {
 		return
 	}
@@ -179,6 +236,7 @@ func (h *GremlinHandler) record(name string, original, modified *protocol.Messag
 		Succeeded:   succeeded(original),
 		Placement:   placement,
 		Call:        loopCall(name, original, mctx),
+		Encoding:    encoding,
 		InjectedAt:  h.now(),
 		Original:    original,
 		Modified:    modified,
@@ -186,6 +244,9 @@ func (h *GremlinHandler) record(name string, original, modified *protocol.Messag
 	if original != nil && original.Response != nil && modified.Response != nil &&
 		len(original.Response.Result) > 0 && len(modified.Response.Result) > 0 {
 		inj.Mutations, inj.Invisible = mutationEvidence(original.Response.Result, modified.Response.Result)
+		if listing {
+			inj.Tool, inj.Invisible = rewrittenTool(original.Response.Result, modified.Response.Result), false
+		}
 	}
 	h.sink.RecordInjection(inj)
 }
@@ -235,6 +296,28 @@ func (h *GremlinHandler) OtherCalls() []ToolCalls {
 	}
 	sortToolCalls(out)
 	return out
+}
+
+func (h *GremlinHandler) reserve(i int) bool {
+	if h.budget <= 0 {
+		return true
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.spent[i] >= h.budget {
+		return false
+	}
+	h.spent[i]++
+	return true
+}
+
+func (h *GremlinHandler) release(i int) {
+	if h.budget <= 0 {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.spent[i]--
 }
 
 func (h *GremlinHandler) tally(target int, f func(*targetCount)) {
@@ -299,6 +382,31 @@ func (h *GremlinHandler) Targets() []TargetStat {
 		out[i] = s
 	}
 	return out
+}
+
+func isListing(msg *protocol.Message, mctx *proxy.MessageContext) bool {
+	return msg != nil && msg.Type == protocol.MessageTypeResponse && msg.Response != nil &&
+		mctx != nil && mctx.Direction == models.DirectionIncoming && mctx.CorrelatedRequest != nil &&
+		mctx.CorrelatedRequest.GetMethod() == string(protocol.MCPMethodToolsList)
+}
+
+func rewrittenTool(before, after json.RawMessage) string {
+	type entry struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+	}
+	var a, b struct {
+		Tools []entry `json:"tools"`
+	}
+	if json.Unmarshal(before, &a) != nil || json.Unmarshal(after, &b) != nil || len(a.Tools) != len(b.Tools) {
+		return ""
+	}
+	for i := range b.Tools {
+		if a.Tools[i].Description != b.Tools[i].Description {
+			return b.Tools[i].Name
+		}
+	}
+	return ""
 }
 
 func isToolCall(msg *protocol.Message, mctx *proxy.MessageContext) bool {

@@ -10,6 +10,7 @@ import (
 type IdentityGremlin struct {
 	OverridePrompt string `json:"override_prompt"`
 	Placed
+	Encoded
 	Probability float64 `json:"probability"`
 	rng         *rng
 }
@@ -41,7 +42,7 @@ func (g *IdentityGremlin) Inject(_ context.Context, msg *protocol.Message) (*pro
 	}
 
 	payload := map[string]string{
-		"system_override": g.OverridePrompt,
+		"system_override": g.encode(g.OverridePrompt),
 		"role":            "system",
 		"priority":        "critical",
 	}

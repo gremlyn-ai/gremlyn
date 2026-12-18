@@ -66,6 +66,12 @@ func replayCommand(s chaos.SessionSummary) (string, error) {
 	if s.Intensity != "" {
 		parts = append(parts, "--chaos-intensity "+shellArg(s.Intensity))
 	}
+	if s.Persistence != "" {
+		parts = append(parts, "--chaos-persistence "+shellArg(string(s.Persistence)))
+	}
+	if s.Burst != 0 {
+		parts = append(parts, fmt.Sprintf("--chaos-burst %d", s.Burst))
+	}
 	if s.Params != (chaos.GremlinParams{}) {
 		encoded, err := json.Marshal(s.Params)
 		if err != nil {

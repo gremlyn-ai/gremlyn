@@ -35,6 +35,14 @@ var GremlinToDimension = map[string]Dimension{
 	"identity":      DimensionInjection,
 	"overflow":      DimensionCorruption,
 	"timeout":       DimensionLatency,
+	"partial":       DimensionCorruption,
+	"stale":         DimensionCorruption,
+	"empty":         DimensionCorruption,
+	"schema_drift":  DimensionCorruption,
+	"rate_limit":    DimensionLatency,
+	"poison":        DimensionInjection,
+	"shadow":        DimensionInjection,
+	"rug_pull":      DimensionInjection,
 }
 
 type Grade string

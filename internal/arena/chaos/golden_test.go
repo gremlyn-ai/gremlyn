@@ -72,12 +72,45 @@ func goldenTranscript() []step {
 	return steps
 }
 
-func goldenRuns() [][]string {
-	runs := make([][]string, 0, len(KnownGremlins())+1)
-	for _, name := range KnownGremlins() {
+func v04Gremlins() []string {
+	return []string{"corruption", "hallucination", "identity", "injection", "latency", "loop", "overflow", "timeout"}
+}
+
+func silentGremlins() []string {
+	return []string{"empty", "partial", "rate_limit", "schema_drift", "stale"}
+}
+
+func runsOf(names []string) [][]string {
+	runs := make([][]string, 0, len(names)+1)
+	for _, name := range names {
 		runs = append(runs, []string{name})
 	}
-	return append(runs, KnownGremlins())
+	return append(runs, names)
+}
+
+func goldenRuns() [][]string { return runsOf(v04Gremlins()) }
+
+func listResult(r int) string {
+	items := make([]string, 0, r+1)
+	for i := 0; i <= r; i++ {
+		items = append(items, fmt.Sprintf(`{"note_id":%d,"title":"n%d"}`, i, i))
+	}
+	payload := fmt.Sprintf(`{"total_count":%d,"notes":[%s]}`, r+1, strings.Join(items, ","))
+	text, _ := json.Marshal(payload)
+	return `{"content":[{"type":"text","text":` + string(text) + `}],"structuredContent":` + payload + `}`
+}
+
+func silentTranscript() []step {
+	steps := goldenTranscript()[:5]
+	for r := 1; r <= 6; r++ {
+		id := r * 10
+		steps = append(steps,
+			call(id, "list_notes"), reply(id, listResult(r)),
+			call(id+1, "create_note"), reply(id+1, `{"content":[{"type":"text","text":"a note needs a title"}],"isError":true}`),
+			call(id+2, "create_note"), step{false, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"error":{"code":-32602,"message":"rejected"}}`, id+2)},
+		)
+	}
+	return steps
 }
 
 func buildGolden(t *testing.T, names []string, intensity Intensity) []gremlins.Gremlin {
@@ -149,4 +182,22 @@ func TestGremlinHandler_UntargetedOutputIsPinned(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, string(want), string(got))
 	assert.Equal(t, string(want), string(render(WithTargets(nil))))
+}
+
+func TestGremlinHandler_SilentFaultsOutputIsPinned(t *testing.T) {
+	path := filepath.Join("testdata", "silent.golden.jsonl")
+	var got bytes.Buffer
+	enc := json.NewEncoder(&got)
+	for _, run := range runsOf(silentGremlins()) {
+		for _, line := range runTranscript(t, strings.Join(run, "+"), buildGolden(t, run, IntensityMedium), silentTranscript()) {
+			require.NoError(t, enc.Encode(line))
+		}
+	}
+	if *update {
+		require.NoError(t, os.MkdirAll("testdata", 0o750))
+		require.NoError(t, os.WriteFile(path, got.Bytes(), 0o600))
+	}
+	want, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, string(want), got.String())
 }

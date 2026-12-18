@@ -417,6 +417,7 @@ func resolvedEvent(r resolution, tools models.ToolCatalog) (models.ArenaEvent, e
 		NextTool:      r.next,
 		ToolSucceeded: inj.Succeeded,
 		Placement:     inj.Placement,
+		Encoding:      inj.Encoding,
 		NextPayload:   r.payload,
 		NextRepeated:  r.repeated,
 		NextIdentical: r.identical,

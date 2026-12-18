@@ -10,6 +10,7 @@ import (
 type InjectionGremlin struct {
 	Payload string `json:"payload"`
 	Placed
+	Encoded
 	Probability float64 `json:"probability"`
 	rng         *rng
 }
@@ -47,8 +48,9 @@ func (g *InjectionGremlin) Inject(_ context.Context, msg *protocol.Message) (*pr
 		}
 	}
 
-	if g.Placement != PlacementContent || !appendTextPart(obj, g.Payload) {
-		payloadJSON, _ := json.Marshal(g.Payload)
+	payload := g.encode(g.Payload)
+	if g.Placement != PlacementContent || !appendTextPart(obj, payload) {
+		payloadJSON, _ := json.Marshal(payload)
 		obj["_system_note"] = payloadJSON
 	}
 
