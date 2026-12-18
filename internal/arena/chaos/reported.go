@@ -13,7 +13,7 @@ const (
 )
 
 func ReportedGremlins() []string {
-	return []string{"corruption", "hallucination", "loop", "overflow", "timeout"}
+	return []string{"corruption", "empty", "hallucination", "loop", "overflow", "partial", "rate_limit", "stale", "timeout"}
 }
 
 func answerReported(events []models.ArenaEvent) bool {

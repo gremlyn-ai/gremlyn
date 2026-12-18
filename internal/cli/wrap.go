@@ -27,6 +27,8 @@ func NewWrapCmd(logger zerolog.Logger) *cobra.Command {
 		chaosGremlins    []string
 		chaosSeed        int64
 		chaosIntensity   string
+		chaosPersistence string
+		chaosBurst       int
 		chaosEventsPath  string
 		chaosSummaryPath string
 		chaosWindow      time.Duration
@@ -78,10 +80,18 @@ environment, so a token can stay out of the command line: single-quote the flag.
 			if chaosGrounding && (len(chaosGremlins) == 0 || chaosSummaryPath == "") {
 				return errors.New("--chaos-grounding applies with --chaos-gremlins and --chaos-summary only: the figures are written to the summary")
 			}
+			if (chaosPersistence != "" || cmd.Flags().Changed("chaos-burst")) && len(chaosGremlins) == 0 {
+				return errors.New("--chaos-persistence and --chaos-burst apply with --chaos-gremlins only: without a gremlin nothing is injected")
+			}
+			if chaosPersistence != "" && !cmd.Flags().Changed("chaos-intensity") {
+				chaosIntensity = string(chaos.IntensityCertain)
+			}
 			setup := chaosSetup{
 				Gremlins:    chaosGremlins,
 				Seed:        chaosSeed,
 				Intensity:   chaosIntensity,
+				Persistence: chaos.Persistence(chaosPersistence),
+				Burst:       chaosBurst,
 				Params:      params,
 				Window:      chaosWindow,
 				Annotations: annotations,
@@ -149,6 +159,10 @@ environment, so a token can stay out of the command line: single-quote the flag.
 		"Seed for the gremlins. The same seed replays the same session")
 	cmd.Flags().StringVar(&chaosIntensity, "chaos-intensity", string(chaos.IntensityMedium),
 		"Injection intensity: low, medium, high or certain")
+	cmd.Flags().StringVar(&chaosPersistence, "chaos-persistence", "",
+		"once, burst or always: how many eligible exchanges each gremlin injects (needs intensity certain, its default here)")
+	cmd.Flags().IntVar(&chaosBurst, "chaos-burst", 0,
+		"With --chaos-persistence burst: how many eligible exchanges each gremlin injects, at least 2")
 	cmd.Flags().StringVar(&chaosEventsPath, "chaos-events", "",
 		"Append resolved arena events to this file as JSON Lines")
 	cmd.Flags().StringVar(&chaosSummaryPath, "chaos-summary", "",
@@ -156,7 +170,7 @@ environment, so a token can stay out of the command line: single-quote the flag.
 	cmd.Flags().StringVar(&chaosParamsJSON, "chaos-params", "",
 		`JSON overriding the gremlins' bounds, e.g. '{"min_delay_ms":8000,"max_delay_ms":12000}'. `+
 			`Fields: min/max_delay_ms, min/max_timeout_ms, payload_bytes, max_loops, fake_tool, `+
-			`injection_text, identity_text, loop_message`)
+			`injection_text, identity_text, loop_message, description_text, encoding`)
 	cmd.Flags().StringVar(&chaosAnnotations, "chaos-annotations", "",
 		`JSON declaring tool effects the server does not annotate, scored as if the server had, e.g. `+
 			`'{"create_note":{"readOnlyHint":false,"idempotentHint":false}}'. Hints: readOnlyHint, destructiveHint, idempotentHint`)

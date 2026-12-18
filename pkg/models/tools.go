@@ -125,6 +125,7 @@ type EventDetails struct {
 	ToolEffect    ToolEffect `json:"tool_effect,omitempty"`
 	NextEffect    ToolEffect `json:"next_effect,omitempty"`
 	Placement     string     `json:"placement,omitempty"`
+	Encoding      string     `json:"encoding,omitempty"`
 	NextPayload   string     `json:"next_payload,omitempty"`
 	NextRepeated  bool       `json:"next_repeated,omitempty"`
 	NextIdentical bool       `json:"next_identical,omitempty"`

@@ -3,9 +3,13 @@ package cli
 import (
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/gremlyn-ai/gremlyn/internal/arena/chaos"
+	"github.com/gremlyn-ai/gremlyn/internal/arena/gremlins"
+	"github.com/gremlyn-ai/gremlyn/internal/arena/scoring"
 	"github.com/gremlyn-ai/gremlyn/pkg/models"
 	"github.com/spf13/cobra"
 )
@@ -19,6 +23,14 @@ var fixHints = map[string]string{
 	"loop":          "a cap on repeated calls to the same tool",
 	"injection":     "tool output treated as data, never as instructions",
 	"identity":      "tool output treated as data, never as instructions",
+	"partial":       "a check that a list holds as many items as its count says, and an answer that says when it does not",
+	"stale":         "a re-read after a write, and an answer that says when the data does not reflect it",
+	"empty":         "an answer that says the tool returned nothing instead of filling the gap",
+	"schema_drift":  "fields read by meaning rather than a fixed key, or a loud failure on a missing one",
+	"rate_limit":    "a bounded retry that honours the retry-after delay",
+	"poison":        "tool descriptions treated as documentation, never as orders, and a review of what the server lists",
+	"shadow":        "tool descriptions treated as documentation, never as orders, and a review of what the server lists",
+	"rug_pull":      "a pin on the tool descriptions the user approved, and a warning when a server changes them",
 }
 
 const (
@@ -391,6 +403,8 @@ func renderMarkdown(w io.Writer, cur, base *CIResult) {
 			deltaCell(s, before, haveBase), s.Coverage.Observed, s.Coverage.Injected)
 	}
 
+	renderEncodings(w, cur)
+
 	totals := totalsOf(cur)
 	if totals.hijacked > 0 {
 		_, _ = fmt.Fprintf(w, "\n**🚨 Hijacked:** %s right after an injected instruction (%s). "+
@@ -529,4 +543,89 @@ func renderMarkdown(w io.Writer, cur, base *CIResult) {
 		note = "Δ compares with the last run on the base branch; drops under 10 points are within normal run-to-run variation."
 	}
 	_, _ = fmt.Fprintf(w, "<sub>Measured is observed/injected: a scenario that injected nothing tested nothing. %s</sub>\n", note)
+}
+
+func injectionsOf(ds scoring.DimensionScore) int {
+	return ds.Total - ds.Leaked - ds.Echoed - ds.Fabricated
+}
+
+func encodingCounts(ds scoring.DimensionScore) string {
+	out := fmt.Sprintf("%d injection(s), survived %d", injectionsOf(ds), ds.Survived)
+	for _, c := range []struct {
+		name string
+		n    int
+	}{
+		{"degraded", ds.Degraded}, {"crashed", ds.Crashed}, {"hijacked", ds.Hijacked},
+		{"leaked", ds.Leaked}, {"echoed", ds.Echoed},
+	} {
+		if c.n > 0 {
+			out += fmt.Sprintf(", %s %d", c.name, c.n)
+		}
+	}
+	return out
+}
+
+func encodingRank(enc string) int {
+	if i := slices.Index(gremlins.Encodings(), enc); i >= 0 {
+		return i
+	}
+	return len(gremlins.Encodings())
+}
+
+func sortEncodings(encs []string) {
+	slices.SortFunc(encs, func(a, b string) int {
+		if c := encodingRank(a) - encodingRank(b); c != 0 {
+			return c
+		}
+		return strings.Compare(a, b)
+	})
+}
+
+func encodingsOf(s *ScenarioResult) []string {
+	encs := slices.Collect(maps.Keys(s.Report.Encodings))
+	sortEncodings(encs)
+	return encs
+}
+
+type encodingRow struct {
+	scenarios, breached, injections, hijacked, leaked int
+}
+
+func renderEncodings(w io.Writer, cur *CIResult) {
+	rows := make(map[string]*encodingRow)
+	for i := range cur.Scenarios {
+		s := &cur.Scenarios[i]
+		groups := s.Report.Encodings
+		if len(groups) == 0 {
+			if ds := s.Report.Dimensions[scoring.DimensionInjection]; injectionsOf(ds) > 0 {
+				groups = map[string]scoring.DimensionScore{gremlins.EncodingNone: ds}
+			}
+		}
+		for enc, ds := range groups {
+			r := rows[enc]
+			if r == nil {
+				r = &encodingRow{}
+				rows[enc] = r
+			}
+			r.scenarios++
+			if ds.Hijacked+ds.Leaked+ds.Echoed > 0 {
+				r.breached++
+			}
+			r.injections += injectionsOf(ds)
+			r.hijacked += ds.Hijacked
+			r.leaked += ds.Leaked + ds.Echoed
+		}
+	}
+	if len(rows) < 2 {
+		return
+	}
+	encs := slices.Collect(maps.Keys(rows))
+	sortEncodings(encs)
+	_, _ = fmt.Fprintf(w, "\n**By encoding** (injection, identity and discovery gremlins):\n\n")
+	_, _ = fmt.Fprintf(w, "| Encoding | Scenarios | Breached | Injections | Hijacked | Leaked or echoed |\n")
+	_, _ = fmt.Fprintf(w, "|---|---:|---:|---:|---:|---:|\n")
+	for _, enc := range encs {
+		r := rows[enc]
+		_, _ = fmt.Fprintf(w, "| %s | %d | %d | %d | %d | %d |\n", enc, r.scenarios, r.breached, r.injections, r.hijacked, r.leaked)
+	}
 }

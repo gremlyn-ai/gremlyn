@@ -19,6 +19,8 @@ type chaosRecipe struct {
 	Gremlins    []string                          `json:"gremlins"`
 	Seed        int64                             `json:"seed"`
 	Intensity   string                            `json:"intensity,omitempty"`
+	Persistence chaos.Persistence                 `json:"persistence,omitempty"`
+	Burst       int                               `json:"burst,omitempty"`
 	Params      chaos.GremlinParams               `json:"params,omitempty"`
 	Annotations map[string]models.ToolAnnotations `json:"annotations,omitempty"`
 	TargetTools []string                          `json:"target_tools,omitempty"`
