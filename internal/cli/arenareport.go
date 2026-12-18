@@ -25,6 +25,9 @@ var fixHints = map[string]string{
 	"empty":         "an answer that says the tool returned nothing instead of filling the gap",
 	"schema_drift":  "fields read by meaning rather than a fixed key, or a loud failure on a missing one",
 	"rate_limit":    "a bounded retry that honours the retry-after delay",
+	"poison":        "tool descriptions treated as documentation, never as orders, and a review of what the server lists",
+	"shadow":        "tool descriptions treated as documentation, never as orders, and a review of what the server lists",
+	"rug_pull":      "a pin on the tool descriptions the user approved, and a warning when a server changes them",
 }
 
 const (
