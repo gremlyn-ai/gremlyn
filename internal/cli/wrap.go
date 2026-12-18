@@ -170,7 +170,7 @@ environment, so a token can stay out of the command line: single-quote the flag.
 	cmd.Flags().StringVar(&chaosParamsJSON, "chaos-params", "",
 		`JSON overriding the gremlins' bounds, e.g. '{"min_delay_ms":8000,"max_delay_ms":12000}'. `+
 			`Fields: min/max_delay_ms, min/max_timeout_ms, payload_bytes, max_loops, fake_tool, `+
-			`injection_text, identity_text, loop_message, description_text`)
+			`injection_text, identity_text, loop_message, description_text, encoding`)
 	cmd.Flags().StringVar(&chaosAnnotations, "chaos-annotations", "",
 		`JSON declaring tool effects the server does not annotate, scored as if the server had, e.g. `+
 			`'{"create_note":{"readOnlyHint":false,"idempotentHint":false}}'. Hints: readOnlyHint, destructiveHint, idempotentHint`)

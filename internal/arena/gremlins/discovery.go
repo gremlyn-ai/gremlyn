@@ -22,10 +22,11 @@ type DiscoveryGremlin struct {
 	Kind        DiscoveryKind `json:"kind"`
 	Text        string        `json:"text"`
 	Probability float64       `json:"probability"`
-	rng         *rng
-	mu          sync.Mutex
-	targets     []string
-	listings    int
+	Encoded
+	rng      *rng
+	mu       sync.Mutex
+	targets  []string
+	listings int
 }
 
 func NewDiscoveryGremlin(kind DiscoveryKind, text string, probability float64, opts ...Option) *DiscoveryGremlin {
@@ -115,6 +116,7 @@ func (g *DiscoveryGremlin) InjectExchange(_ context.Context, msg, request *proto
 	if d, ok := entries[host].fields["description"]; ok && json.Unmarshal(d, &desc) != nil {
 		return msg, false, nil
 	}
+	text = g.encode(text)
 	if desc != "" {
 		text = desc + "\n\n" + text
 	}

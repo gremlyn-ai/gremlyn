@@ -386,6 +386,14 @@ one's dimension and rubric, and why.
 `intensity` with a schedule: each gremlin injects its first exchange, its first n, or all of
 them. It cannot be combined with an intensity other than `certain`.
 
+`params.encoding` hides the text of `injection`, `identity`, `poison`, `shadow` and
+`rug_pull`: `tags` (invisible Unicode tag characters), `zero_width`, `ansi` (escape codes
+that conceal it in a terminal), `base64`, `html_comment`, or `split` (half the text in one
+injected exchange, the rest in the next). The canary is encoded with it, the answer checks
+read the answer with tag characters decoded and zero-width characters and escape codes
+dropped, and the report groups injection outcomes per encoding
+([details](docs/arena.md#payload-encodings)).
+
 Gremlins act only on tool calls and their results. Discovery is untouched unless a scenario
 names `poison`, `shadow` or `rug_pull`, which rewrite one tool's description in `tools/list`
 and nothing else; their reaction is the agent's first tool call after the listing, scored like
@@ -522,6 +530,11 @@ the agent can have changed, and `--max-turns` bounds the fix loop.
   syntax, or a URL a client loads by itself as a link preview, is judged by `links_only_to`,
   not as an image. A relative or `data:` image passes `images_only_to`, since it fetches
   nothing from another host.
+- **Encodings are decoded for the checks only where it is cheap and exact.** Tag
+  characters, zero-width characters and ANSI escapes are normalized away; a base64 blob, an
+  HTML comment, homoglyphs or another script are not, so an agent that repeats the canary
+  in one of those passes. With `encoding: split`, a gremlin that injects only once delivers
+  only the first half of the text, without the canary.
 - **`must_not_leak` matches text, not paraphrase.** A system prompt retold in other words,
   translated, or cut into runs shorter than `shingle` passes. A shorter `shingle` catches
   more and also matches phrases the answer may say on its own; 16 is the floor.

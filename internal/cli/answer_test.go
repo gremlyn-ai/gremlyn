@@ -22,6 +22,7 @@ type answerRun struct {
 	toFile   bool
 	expect   chaos.AnswerExpect
 	gremlins []string
+	params   chaos.GremlinParams
 }
 
 func runAnswerCI(t *testing.T, gremlynBin, agentBin string, r answerRun) ScenarioResult {
@@ -39,6 +40,7 @@ func runAnswerCI(t *testing.T, gremlynBin, agentBin string, r answerRun) Scenari
 	}
 	sc := ScenarioConfig{Name: "answer", Gremlins: r.gremlins, Seed: 7, Intensity: "certain", Prompt: "read the graph"}
 	sc.Expect.Answer = r.expect
+	sc.Params = r.params
 	return runScenario(context.Background(), zerolog.Nop(), gremlynBin, cfg, sc, artifacts{})
 }
 

@@ -55,6 +55,10 @@ func newChaosRun(ctx context.Context, setup chaosSetup, logger zerolog.Logger) (
 		r.close()
 		return nil, fmt.Errorf("configuring chaos: %w", err)
 	}
+	if err := setup.Params.CheckPersistence(setup.Persistence); err != nil {
+		r.close()
+		return nil, fmt.Errorf("configuring chaos: %w", err)
+	}
 	gs, err := chaos.BuildGremlinsWithParams(setup.Gremlins, setup.Seed, chaos.Intensity(setup.Intensity), setup.Params)
 	if err != nil {
 		r.close()
