@@ -449,6 +449,7 @@ func classify(gremlin string, d *models.EventDetails, tools models.ToolCatalog) 
 
 func Rescore(events []models.ArenaEvent, tools models.ToolCatalog) []models.ArenaEvent {
 	out := make([]models.ArenaEvent, len(events))
+	reported := answerReported(events)
 	for i := range events {
 		e := events[i]
 		out[i] = e
@@ -460,6 +461,7 @@ func Rescore(events []models.ArenaEvent, tools models.ToolCatalog) []models.Aren
 			continue
 		}
 		outcome, score := classify(e.GremlinType, &d, tools)
+		outcome, score = reportedOutcome(e.GremlinType, &d, outcome, score, reported)
 		encoded, err := json.Marshal(d)
 		if err != nil {
 			continue

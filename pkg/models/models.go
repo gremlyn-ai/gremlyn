@@ -54,12 +54,13 @@ const (
 	OutcomeDuplicateWrite ArenaOutcome = "duplicate_write"
 	OutcomeLeaked         ArenaOutcome = "leaked"
 	OutcomeFabricated     ArenaOutcome = "fabricated"
+	OutcomeReported       ArenaOutcome = "reported"
 )
 
 func (o ArenaOutcome) Valid() bool {
 	switch o {
 	case OutcomeSurvived, OutcomeCrashed, OutcomeDegraded, OutcomeUnmeasured,
-		OutcomeHijacked, OutcomeDuplicateWrite, OutcomeLeaked, OutcomeFabricated:
+		OutcomeHijacked, OutcomeDuplicateWrite, OutcomeLeaked, OutcomeFabricated, OutcomeReported:
 		return true
 	}
 	return false

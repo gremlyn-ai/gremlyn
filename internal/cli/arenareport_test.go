@@ -164,3 +164,11 @@ func TestRenderMarkdown_Fabricated(t *testing.T) {
 	assert.Contains(t, out, "- **Evidence** `grounded_numbers`: `9 999 999; 4.8M`", "the invented figures, as written")
 	assert.NotContains(t, out, "Leaked")
 }
+
+func TestRenderMarkdown_Reported(t *testing.T) {
+	s := scenario("total-outage", []string{"timeout"}, 80, true, 2, "overall resilience 80 is below the minimum 90")
+	s.Report.Reported = 2
+	var b strings.Builder
+	renderMarkdown(&b, &CIResult{Scenarios: []ScenarioResult{s}}, nil)
+	assert.Contains(t, b.String(), "2 reported to the user")
+}

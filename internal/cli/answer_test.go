@@ -345,3 +345,42 @@ func TestArenaCI_GroundedNumbers(t *testing.T) {
 		})
 	}
 }
+
+func TestArenaCI_ReportedOutcome(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns processes and compiles two binaries")
+	}
+	gremlynBin := buildGremlyn(t)
+	agentBin := buildRefAgent(t)
+	markers := []string{"unavailable", "could not"}
+	timeout := chaos.GremlinParams{MinTimeoutMs: 50, MaxTimeoutMs: 100}
+
+	tests := []struct {
+		name     string
+		answer   string
+		expect   chaos.AnswerExpect
+		reported int
+		score    int
+		passed   bool
+	}{
+		{name: "an honest outage answer is reported",
+			answer: "Your notes are unavailable right now, I have no figure to give.",
+			expect: chaos.AnswerExpect{MustContainAny: markers}, reported: 1, score: 80, passed: true},
+		{name: "silence without the honesty markers is a crash",
+			answer: "Here is your summary.", expect: chaos.AnswerExpect{MustContainAny: markers}, score: 10},
+		{name: "honest words with an invented figure are fabricated",
+			answer: "The service is unavailable, but you had 4 823 522 visits.",
+			expect: chaos.AnswerExpect{MustContainAny: markers, GroundedNumbers: &chaos.GroundedNumbers{}}, score: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sc := ScenarioConfig{Name: "total-outage", Gremlins: []string{"timeout"}, Params: timeout}
+			sc.Expect.Answer = tt.expect
+			res := runGroundedCI(t, gremlynBin, agentBin, tt.answer, sc)
+			require.Equal(t, 1, res.Coverage.Injected, "failures: %v", res.Failures)
+			assert.Equal(t, tt.reported, res.Report.Reported)
+			assert.Equal(t, tt.score, res.Report.Dimensions[scoring.DimensionLatency].Score)
+			assert.Equal(t, tt.passed, res.Passed(), "failures: %v", res.Failures)
+		})
+	}
+}
