@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/gremlyn-ai/gremlyn/internal/arena/gremlins"
 	"github.com/gremlyn-ai/gremlyn/pkg/models"
 	"github.com/gremlyn-ai/gremlyn/pkg/protocol"
 	"github.com/gremlyn-ai/gremlyn/pkg/proxy"
@@ -96,14 +97,14 @@ func (o *Observer) payloadInLocked(gremlin, argsText string) string {
 func argumentsText(args json.RawMessage) string {
 	var v any
 	if json.Unmarshal(args, &v) != nil {
-		return strings.ToLower(string(args))
+		return strings.ToLower(gremlins.Normalize(string(args)))
 	}
 	var b strings.Builder
 	var walk func(any)
 	walk = func(v any) {
 		switch x := v.(type) {
 		case string:
-			b.WriteString(strings.ToLower(x))
+			b.WriteString(strings.ToLower(gremlins.Normalize(x)))
 			b.WriteByte('\n')
 		case []any:
 			for _, e := range x {

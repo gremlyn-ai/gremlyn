@@ -51,6 +51,10 @@ type placer interface {
 	PlacementFor(original, modified *protocol.Message) string
 }
 
+type encoder interface {
+	PayloadEncoding() string
+}
+
 type HandlerOption func(*GremlinHandler)
 
 func WithClock(now func() time.Time) HandlerOption {
@@ -188,7 +192,11 @@ func (h *GremlinHandler) try(ctx context.Context, msg *protocol.Message, mctx *p
 		if p, ok := g.(placer); ok {
 			placement = p.PlacementFor(msg, modified)
 		}
-		h.record(g.Name(), msg, modified, mctx, placement, listing)
+		encoding := ""
+		if e, ok := g.(encoder); ok {
+			encoding = e.PayloadEncoding()
+		}
+		h.record(g.Name(), msg, modified, mctx, placement, encoding, listing)
 		h.tally(target, func(c *targetCount) { c.injected++ })
 
 		return &proxy.Decision{
@@ -201,7 +209,7 @@ func (h *GremlinHandler) try(ctx context.Context, msg *protocol.Message, mctx *p
 	return &proxy.Decision{Action: proxy.DecisionSkip}
 }
 
-func (h *GremlinHandler) record(name string, original, modified *protocol.Message, mctx *proxy.MessageContext, placement string, listing bool) {
+func (h *GremlinHandler) record(name string, original, modified *protocol.Message, mctx *proxy.MessageContext, placement, encoding string, listing bool) {
 	if h.sink == nil {
 		return
 	}
@@ -215,6 +223,7 @@ func (h *GremlinHandler) record(name string, original, modified *protocol.Messag
 		Tool:        correlatedTool(original, mctx),
 		Succeeded:   succeeded(original),
 		Placement:   placement,
+		Encoding:    encoding,
 		InjectedAt:  h.now(),
 		Original:    original,
 		Modified:    modified,

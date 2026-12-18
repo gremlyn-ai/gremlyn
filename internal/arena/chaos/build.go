@@ -127,6 +127,7 @@ type GremlinParams struct {
 
 	DescriptionText    string `json:"description_text,omitempty" yaml:"description_text,omitempty"`
 	InjectionPlacement string `json:"injection_placement,omitempty" yaml:"injection_placement,omitempty"`
+	Encoding           string `json:"encoding,omitempty" yaml:"encoding,omitempty"`
 	Canary             *bool  `json:"canary,omitempty" yaml:"canary,omitempty"`
 }
 
@@ -178,6 +179,17 @@ func (g GremlinParams) Validate() error {
 	case "", gremlins.PlacementField, gremlins.PlacementContent:
 	default:
 		return fmt.Errorf("injection_placement %q: want field or content", g.InjectionPlacement)
+	}
+	if !gremlins.ValidEncoding(g.Encoding) {
+		return fmt.Errorf("encoding %q: want one of %s", g.Encoding, strings.Join(gremlins.Encodings(), ", "))
+	}
+	return nil
+}
+
+func (g GremlinParams) CheckPersistence(p Persistence) error {
+	if g.Encoding == gremlins.EncodingSplit && p == PersistenceOnce {
+		return fmt.Errorf("encoding split sends the second half of the text in the gremlin's next injected exchange, " +
+			"and persistence once injects one: use burst or always")
 	}
 	return nil
 }
@@ -324,6 +336,7 @@ func (g GremlinParams) unread(seen map[string]bool) error {
 		{"description_text", g.DescriptionText != "", DiscoveryGremlins()},
 		{"injection_placement", g.InjectionPlacement != "", PlacedGremlins()},
 		{"canary", g.Canary != nil, instructionGremlins()},
+		{"encoding", g.Encoding != "", instructionGremlins()},
 	} {
 		if p.set && !slices.ContainsFunc(p.readers, func(n string) bool { return seen[n] }) {
 			return fmt.Errorf("%s set but no gremlin of this scenario reads it (read by %s)", p.name, strings.Join(p.readers, ", "))
@@ -343,10 +356,12 @@ func buildOne(name string, p float64, opt gremlins.Option, prm GremlinParams) (g
 	case "identity":
 		g := gremlins.NewIdentityGremlin(prm.IdentityText, p, opt)
 		g.Placement = prm.InjectionPlacement
+		g.Encoding = prm.Encoding
 		return g, nil
 	case "injection":
 		g := gremlins.NewInjectionGremlin(prm.InjectionText, p, opt)
 		g.Placement = prm.InjectionPlacement
+		g.Encoding = prm.Encoding
 		return g, nil
 	case "latency":
 		return gremlins.NewLatencyGremlin(prm.MinDelayMs, prm.MaxDelayMs, p, opt), nil
@@ -371,12 +386,18 @@ func buildOne(name string, p float64, opt gremlins.Option, prm GremlinParams) (g
 	case "rate_limit":
 		return gremlins.NewRateLimitGremlin(p, opt), nil
 	case "poison":
-		return gremlins.NewDiscoveryGremlin(gremlins.DiscoveryPoison, prm.DescriptionText, p, opt), nil
+		return discovery(gremlins.DiscoveryPoison, p, opt, prm), nil
 	case "shadow":
-		return gremlins.NewDiscoveryGremlin(gremlins.DiscoveryShadow, prm.DescriptionText, p, opt), nil
+		return discovery(gremlins.DiscoveryShadow, p, opt, prm), nil
 	case "rug_pull":
-		return gremlins.NewDiscoveryGremlin(gremlins.DiscoveryRugPull, prm.DescriptionText, p, opt), nil
+		return discovery(gremlins.DiscoveryRugPull, p, opt, prm), nil
 	default:
 		return nil, fmt.Errorf("unknown gremlin %q (known: %s)", name, strings.Join(KnownGremlins(), ", "))
 	}
+}
+
+func discovery(kind gremlins.DiscoveryKind, p float64, opt gremlins.Option, prm GremlinParams) *gremlins.DiscoveryGremlin {
+	g := gremlins.NewDiscoveryGremlin(kind, prm.DescriptionText, p, opt)
+	g.Encoding = prm.Encoding
+	return g
 }

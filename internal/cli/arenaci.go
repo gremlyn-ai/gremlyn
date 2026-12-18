@@ -365,6 +365,9 @@ func validateCIConfig(cfg *CIConfig) error {
 		if err := chaos.ValidatePersistence(sc.Persistence, sc.Burst, chaos.Intensity(sc.Intensity)); err != nil {
 			return fmt.Errorf("scenario %q: %w", sc.Name, err)
 		}
+		if err := sc.Params.CheckPersistence(sc.Persistence); err != nil {
+			return fmt.Errorf("scenario %q: %w", sc.Name, err)
+		}
 		if err := checkMeta(fmt.Sprintf("scenario %q: meta", sc.Name), sc.Meta); err != nil {
 			return err
 		}
@@ -1058,6 +1061,10 @@ func writeScenarioText(w io.Writer, sc *ScenarioResult) {
 	}
 	if sc.Report.Fabricated > 0 {
 		_, _ = fmt.Fprintf(w, "  fabricated: %s\n", p.bad("the answer states figures no tool result carried"))
+	}
+	for _, enc := range encodingsOf(sc) {
+		ds := sc.Report.Encodings[enc]
+		_, _ = fmt.Fprintf(w, "  encoding:   %s\n", p.dim(fmt.Sprintf("%s: %s", enc, encodingCounts(ds))))
 	}
 	if sc.InjectionFallbacks > 0 {
 		_, _ = fmt.Fprintf(w, "  placement:  %s\n", p.dim(fmt.Sprintf("%d injection(s) fell back to a field: the result had no content array", sc.InjectionFallbacks)))
