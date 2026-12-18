@@ -123,6 +123,9 @@ func (h *GremlinHandler) HandleMessage(ctx context.Context, msg *protocol.Messag
 	}
 
 	if isListing(msg, mctx) {
+		if h.control {
+			return &proxy.Decision{Action: proxy.DecisionSkip}, nil
+		}
 		return h.try(ctx, msg, mctx, true, -1), nil
 	}
 
@@ -130,10 +133,7 @@ func (h *GremlinHandler) HandleMessage(ctx context.Context, msg *protocol.Messag
 		return &proxy.Decision{Action: proxy.DecisionSkip}, nil
 	}
 
-	dec := &proxy.Decision{Action: proxy.DecisionSkip}
-	if !h.control {
-		dec = h.inject(ctx, msg, mctx)
-	}
+	dec := h.inject(ctx, msg, mctx)
 	if h.ledger != nil && msg.Type == protocol.MessageTypeResponse {
 		delivered := msg
 		if dec.Action == proxy.DecisionModify {
@@ -158,6 +158,9 @@ func (h *GremlinHandler) inject(ctx context.Context, msg *protocol.Message, mctx
 				c.called++
 			}
 		})
+	}
+	if h.control {
+		return &proxy.Decision{Action: proxy.DecisionSkip}
 	}
 	return h.try(ctx, msg, mctx, false, target)
 }
