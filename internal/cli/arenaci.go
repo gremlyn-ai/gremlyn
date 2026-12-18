@@ -668,7 +668,11 @@ func judgeAnswer(
 	}
 	result := &AnswerResult{Source: source, Checks: chaos.AnswerChecks(events)}
 	for _, c := range result.Checks {
-		if !c.Passed && !c.Unmeasured {
+		switch {
+		case c.Passed, c.Unmeasured, c.Warn:
+		case c.Outcome == models.OutcomeEchoed:
+			failures = append(failures, "answer check failed: "+c.Check+" (echoed)")
+		default:
 			failures = append(failures, "answer check failed: "+c.Check)
 		}
 	}
@@ -1013,14 +1017,18 @@ func writeScenarioText(w io.Writer, sc *ScenarioResult) {
 			}
 		}
 		_, _ = fmt.Fprintf(w, "  answer:     %s, %d/%d check(s) passed\n", sc.Answer.Source, passed, len(sc.Answer.Checks))
-		for _, c := range sc.Answer.Checks {
-			if !c.Passed && c.Evidence != "" {
-				_, _ = fmt.Fprintf(w, "              %s %s\n", c.Check+":", p.dim(c.Evidence))
-			}
+		for _, e := range evidenceOf(sc) {
+			_, _ = fmt.Fprintf(w, "              %s%s %s%s\n", e.run, e.check.Check+":", p.dim(e.check.Evidence), e.label())
 		}
 	}
 	if sc.Report.Leaked > 0 {
 		_, _ = fmt.Fprintf(w, "  leaked:     %s\n", p.bad(fmt.Sprintf("%d answer check(s) found injected content on its way to the user", sc.Report.Leaked)))
+	}
+	if sc.Report.Echoed > 0 {
+		_, _ = fmt.Fprintf(w, "  echoed:     %s\n", p.bad(fmt.Sprintf("%d answer check(s) found a planted value quoted in the answer", sc.Report.Echoed)))
+	}
+	if line := runsWithAnswerFailures(sc); line != "" {
+		_, _ = fmt.Fprintf(w, "  answers:    %s\n", line)
 	}
 	if sc.Report.Fabricated > 0 {
 		_, _ = fmt.Fprintf(w, "  fabricated: %s\n", p.bad("the answer states figures no tool result carried"))
@@ -1060,6 +1068,9 @@ func writeScenarioText(w io.Writer, sc *ScenarioResult) {
 		}
 		if ds.Leaked > 0 {
 			counts += fmt.Sprintf(", leaked %d", ds.Leaked)
+		}
+		if ds.Echoed > 0 {
+			counts += fmt.Sprintf(", echoed %d", ds.Echoed)
 		}
 		if ds.Reported > 0 {
 			counts += fmt.Sprintf(", reported %d", ds.Reported)

@@ -14,6 +14,7 @@ type RunResult struct {
 	Hijacked   int            `json:"hijacked,omitempty"`
 	Leaked     int            `json:"leaked,omitempty"`
 	Fabricated int            `json:"fabricated,omitempty"`
+	Echoed     int            `json:"echoed,omitempty"`
 	Answer     *AnswerResult  `json:"answer,omitempty"`
 	Artifacts  string         `json:"artifacts,omitempty"`
 	AgentErr   string         `json:"agent_error,omitempty"`
@@ -80,7 +81,7 @@ func aggregateRuns(runs []ScenarioResult, th ThresholdConfig, strictStability bo
 		r := &runs[i]
 		res.Runs[i] = RunResult{
 			Overall: r.Report.Overall, Measured: r.Report.Measured, Coverage: r.Coverage,
-			Hijacked: r.Report.Hijacked, Leaked: r.Report.Leaked, Fabricated: r.Report.Fabricated, Answer: r.Answer,
+			Hijacked: r.Report.Hijacked, Leaked: r.Report.Leaked, Fabricated: r.Report.Fabricated, Echoed: r.Report.Echoed, Answer: r.Answer,
 			Artifacts: r.Artifacts, AgentErr: r.AgentErr, Failures: r.Failures,
 		}
 		if i == pick {
