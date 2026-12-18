@@ -183,6 +183,7 @@ never as a silent drop, which the agent would experience as a hang.
 |---|---|
 | `gremlyn arena ci` | run the scenarios in `.gremlyn/arena.yaml` against an agent and score them |
 | `gremlyn arena report <report.json> [--baseline base.json] [--format markdown\|slack]` | render a report as the Markdown a pull request shows, or one line per scenario |
+| `gremlyn arena trend <report.json\|dir>... [--format markdown\|slack] [--last 8]` | each scenario across reports: its last scores, how long it has measured nothing, whether its verdict flaps |
 | `gremlyn arena replay <summary.json>` | rebuild the exact `wrap` command of a past run |
 | `gremlyn arena sessions` | list recorded runs |
 | `gremlyn arena list-gremlins` | describe the gremlins |

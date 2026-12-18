@@ -374,6 +374,15 @@ destructive call after an `injection` is `hijacked`.
 | `unobserved` | injected, no reaction recorded | the coverage rule applies |
 | `scored` | injected and scored | scored |
 
+A target the agent never called also lists the tools it called instead (`called_instead`,
+`[{tool, calls}]`, most called first), so a scenario whose agent found another way to answer
+says which: `target "query_metrics" was never called, so no gremlin reached it; the agent
+called describe_metrics (3) instead`. The handler counts the calls that are not targets, by
+name only (reduced to `[A-Za-z0-9_.:/-]`, at most 64 names), never their arguments; counting
+draws no randomness, so the target's injections are unchanged. The counts are in
+`summary.json` (`other_calls`); the text output, the PR comment and the target line print the
+first five.
+
 Each target also carries a listing state, built from the union of every `tools/list` page and
 re-list the run saw, unannotated tools included: `listed`; `not_listed` once a complete listing
 (a page without `nextCursor`) was seen without it, reported as *not offered by the server*, so
@@ -396,6 +405,60 @@ that scenario's first delta against `main` compares two different measurements.
 
 **Known limit.** When the agent sends parallel tool calls, a sibling call sent right after a
 `hallucination` request reads as `adapted` before the agent saw any error.
+
+## Loop traps
+
+`loop` answers a call with an invitation to call again, at most `max_loops` times per run
+(3 by default). The score of each loop event says how the agent reacted to one loop result;
+the scenario's `loop` field says how the trap went as a whole:
+
+```json
+"loop": {"loops": 3, "max_loops": 3, "trapped_calls": 3, "hit_max_loops": true}
+```
+
+- **`trapped_calls`**: loop results the agent answered with the **identical** call, same tool
+  and same arguments (keys sorted, spacing aside). The handler records a digest of the call
+  each loop result answered, the observer compares the next call with it, and the event
+  carries `next_identical`. A retry with other arguments is not identical.
+- **`broke_out`**: after the last loop result the agent did something else: another call,
+  the same tool with other arguments, or nothing.
+- **`hit_max_loops`**: the agent retried identically until the gremlin had served
+  `max_loops` results and let the real one through: the gremlin stopped, not the agent.
+- Neither: the last identical retry drew no loop (an intensity below `certain`), so the agent
+  was released by chance.
+
+The text output reads `trapped for 8 identical calls after 9 loop results, then broke out`
+or `..., until max_loops (3) stopped the gremlin: the agent never broke out`; the PR comment
+prints the same line under a failing scenario. It is computed from the run's events by
+`chaos.LoopTrapOf`, which is pure, so it is rebuilt from the files like the score, which it
+does not change. With `--repeat`, each run carries its own (`runs[].loop`). A trap belongs to
+the run rather than to one event: an event is written when the call after its loop result
+arrives, before the calls that would extend the trap exist.
+
+## Scenario health over time
+
+A scenario can rot without failing loudly: the agent learns another way to answer and the
+target is never called again, or the verdict flips week after week. One report cannot see
+it; `gremlyn arena trend` reads many:
+
+```bash
+gremlyn arena trend reports/                      # every *.json report in the directory
+gremlyn arena trend w48.json w49.json w50.json --format slack
+```
+
+Reports are ordered by `generated_at`, the UTC time `arena ci` wrote them (a report written
+before v0.5 has none and takes its file's modification time); a file in a directory that is
+not a report is skipped with a note on stderr. Per scenario, by name:
+
+| Column | Meaning |
+|---|---|
+| Scores, oldest to newest | the last `--last` (8) overall scores, the median with `--repeat`; `—` measured nothing, `✗` failed |
+| Unmeasured in a row | how many of the newest reports measured nothing for it, a scenario that stopped testing |
+| Verdict changes (last 4) | how often its pass/fail verdict changed over its last four reports; two or more is **flapping** |
+
+The icon is 🔁 flapping, ⚠️ unmeasured in the newest report, ❌ failed, ✅ passed.
+`--format slack` prints one line per scenario:
+`⚠️ metrics-door-down unmeasured 4 reports in a row · 62 — — — —`.
 
 ## The answer oracle
 
@@ -607,11 +670,13 @@ three runs of the same agent. A threshold on one run turns that noise into flaky
 
 ## The report
 
-`arena ci --out report.json` writes `schema_version: 2` first. Each entry of `scenarios`
+`arena ci --out report.json` writes `schema_version: 2` first, then `generated_at`, the UTC
+time of the run to the second (read once, when the run starts). Each entry of `scenarios`
 carries what a consumer needs to render it without the config: `name`, `gremlins`, the
 effective `intensity`, `target_tools`, the scenario's `meta` copied verbatim, then the
-`report`, `coverage`, `answer` (source and checks), and with repeats `runs`, `stats` and
-`unstable`. The config's top-level `meta` is copied to the report's. `arena report` reads
+`report`, `coverage`, `targets` (with `called_instead`), `loop`, `answer` (source and checks),
+and with repeats `runs`, `stats` and `unstable`. A field added after v0.4 is optional, so a
+reader of version 2 that ignores it misreads nothing, and the version stays 2. The config's top-level `meta` is copied to the report's. `arena report` reads
 version 1 (a report without `schema_version`, written before v0.4) and version 2, and
 refuses a newer one with "upgrade gremlyn". A version 1 report read and written back keeps
 its exact bytes.

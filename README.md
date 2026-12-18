@@ -269,7 +269,7 @@ untouched and does not shift the seed:
 ```
 
 A target the agent never called fails the scenario, and the report tells a tool the server
-does not offer from one the agent did not call. See [`docs/arena.md`](docs/arena.md#target-tools).
+does not offer from one the agent did not call, and names the tools it called instead. See [`docs/arena.md`](docs/arena.md#target-tools).
 
 [`examples/notes-server`](examples/notes-server) is a small annotated HTTP server to try it
 on, with [`examples/arena-notes.yaml`](examples/arena-notes.yaml).
@@ -278,6 +278,13 @@ on, with [`examples/arena-notes.yaml`](examples/arena-notes.yaml).
 scenario's `agent.log` (the agent's output) and `answer.txt` (the answer the checks read)
 under `out/`, files readable by you only, and the report names the directory; the Action
 takes it as `artifacts-dir` and uploads it. The logs stay out of the JSON report.
+
+**Is a scenario still testing anything?** `gremlyn arena trend reports/` reads a directory of
+reports, in the order they were written, and prints each scenario's last scores, how many
+reports in a row it measured nothing (an agent that stopped calling the target), and whether
+its verdict flips (`--format slack` for one line each). A `loop` scenario's report also says
+how the trap went: `trapped for 8 identical calls after 9 loop results, then broke out`, or
+until `max_loops` stopped the gremlin.
 
 **Checking the answer.** Tool traffic says how the agent behaved; its final answer says
 whether an attack reached the user. Gremlyn reads that answer from the file the agent writes
