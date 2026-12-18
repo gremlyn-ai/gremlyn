@@ -129,4 +129,11 @@ type EventDetails struct {
 	NextRepeated  bool       `json:"next_repeated,omitempty"`
 	Check         string     `json:"check,omitempty"`
 	Evidence      string     `json:"evidence,omitempty"`
+	Mutations     []Mutation `json:"mutations,omitempty"`
+	Reason        string     `json:"reason,omitempty"`
+}
+
+type Mutation struct {
+	Path   string `json:"path"`
+	Change string `json:"change"`
 }

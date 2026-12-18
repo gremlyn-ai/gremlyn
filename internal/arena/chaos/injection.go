@@ -17,6 +17,8 @@ type Injection struct {
 	Tool        string            `json:"tool,omitempty"`
 	Succeeded   bool              `json:"succeeded,omitempty"`
 	Placement   string            `json:"placement,omitempty"`
+	Mutations   []models.Mutation `json:"mutations,omitempty"`
+	Invisible   bool              `json:"invisible,omitempty"`
 	InjectedAt  time.Time         `json:"injected_at"`
 	Original    *protocol.Message `json:"-"`
 	Modified    *protocol.Message `json:"-"`
