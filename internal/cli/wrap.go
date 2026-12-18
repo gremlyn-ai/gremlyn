@@ -33,6 +33,7 @@ func NewWrapCmd(logger zerolog.Logger) *cobra.Command {
 		chaosParamsJSON  string
 		chaosAnnotations string
 		chaosTargets     []string
+		chaosGrounding   bool
 		upstreamURL      string
 		upstreamHeaders  []string
 		upstreamTimeout  time.Duration
@@ -74,6 +75,9 @@ environment, so a token can stay out of the command line: single-quote the flag.
 			if cmd.Flags().Changed("chaos-target-tool") && len(chaosGremlins) == 0 {
 				return errors.New("--chaos-target-tool applies with --chaos-gremlins only: without a gremlin nothing is aimed")
 			}
+			if chaosGrounding && (len(chaosGremlins) == 0 || chaosSummaryPath == "") {
+				return errors.New("--chaos-grounding applies with --chaos-gremlins and --chaos-summary only: the figures are written to the summary")
+			}
 			setup := chaosSetup{
 				Gremlins:    chaosGremlins,
 				Seed:        chaosSeed,
@@ -82,6 +86,7 @@ environment, so a token can stay out of the command line: single-quote the flag.
 				Window:      chaosWindow,
 				Annotations: annotations,
 				TargetTools: chaosTargets,
+				Grounding:   chaosGrounding,
 				EventsPath:  chaosEventsPath,
 				SummaryPath: chaosSummaryPath,
 			}
@@ -158,6 +163,9 @@ environment, so a token can stay out of the command line: single-quote the flag.
 	cmd.Flags().StringArrayVar(&chaosTargets, "chaos-target-tool", nil,
 		"Aim the gremlins at this tool only, by its exact name as the server lists it (repeatable). "+
 			"Calls to other tools pass through untouched and draw no randomness")
+	cmd.Flags().BoolVar(&chaosGrounding, "chaos-grounding", false,
+		"Write to the summary the figures of every successful tool result as the agent received it, "+
+			"numbers only, minus any a gremlin added, for arena ci's grounded_numbers check")
 	cmd.Flags().DurationVar(&chaosWindow, "chaos-window", chaos.DefaultWindow,
 		"How long the agent has to react to an injection before silence is taken as the answer")
 

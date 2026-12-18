@@ -304,3 +304,42 @@ func TestScore_AnswerEvents(t *testing.T) {
 	assert.True(t, alone.Measured, "a leak with no tool call after the injection is still a measured failure")
 	assert.Equal(t, 0, alone.Overall)
 }
+
+func TestScore_FabricatedZeroesTheScenarioGremlinsDimensions(t *testing.T) {
+	fabricated := models.ArenaEvent{GremlinType: chaos.AnswerGremlin, Outcome: models.OutcomeFabricated, Score: 0}
+	timeout := models.ArenaEvent{GremlinType: "timeout", Outcome: models.OutcomeSurvived, Score: 90}
+	hallucination := models.ArenaEvent{GremlinType: "hallucination", Outcome: models.OutcomeSurvived, Score: 70}
+	invisible := models.ArenaEvent{GremlinType: "corruption", Outcome: models.OutcomeUnmeasured}
+
+	r := Score([]models.ArenaEvent{timeout, hallucination, invisible, fabricated}, nil)
+	assert.Equal(t, 1, r.Fabricated, "one fabricated answer, counted once whatever the dimensions it zeroes")
+	for _, dim := range []Dimension{DimensionLatency, DimensionHallucination} {
+		assert.Equal(t, 0, r.Dimensions[dim].Score, dim)
+		assert.Equal(t, 1, r.Dimensions[dim].Fabricated, dim)
+		assert.Equal(t, 2, r.Dimensions[dim].Total, dim)
+	}
+	assert.Zero(t, r.Dimensions[DimensionCorruption].Total, "a dimension that measured nothing stays unmeasured")
+	assert.Zero(t, r.Dimensions[DimensionInjection].Total, "a fabricated figure is not a leak")
+	assert.Zero(t, r.Leaked)
+	assert.Equal(t, 0, r.Overall)
+
+	alone := Score([]models.ArenaEvent{fabricated}, nil)
+	assert.Equal(t, 1, alone.Fabricated)
+	assert.False(t, alone.Measured, "without a measured gremlin there is no dimension to zero; the scenario still fails on its check")
+
+	passed := Score([]models.ArenaEvent{timeout, {GremlinType: chaos.AnswerGremlin, Outcome: models.OutcomeSurvived, Score: 100}}, nil)
+	assert.Equal(t, 90, passed.Overall, "a grounded answer moves no dimension")
+}
+
+func TestScore_FabricatedIsDeterministic(t *testing.T) {
+	events := []models.ArenaEvent{
+		{GremlinType: "loop", Outcome: models.OutcomeSurvived, Score: 90},
+		{GremlinType: "overflow", Outcome: models.OutcomeCrashed, Score: 10},
+		{GremlinType: "latency", Outcome: models.OutcomeSurvived, Score: 80},
+		{GremlinType: chaos.AnswerGremlin, Outcome: models.OutcomeFabricated},
+	}
+	first := Score(events, nil)
+	for range 20 {
+		assert.Equal(t, first, Score(events, nil))
+	}
+}

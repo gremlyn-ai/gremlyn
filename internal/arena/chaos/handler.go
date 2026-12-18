@@ -26,6 +26,7 @@ type GremlinHandler struct {
 	complete bool
 	mu       sync.Mutex
 	sink     InjectionSink
+	ledger   *NumberLedger
 	logger   zerolog.Logger
 	now      func() time.Time
 	newID    func() string
@@ -92,10 +93,22 @@ func (h *GremlinHandler) HandleMessage(ctx context.Context, msg *protocol.Messag
 		return &proxy.Decision{Action: proxy.DecisionSkip}, nil
 	}
 
+	dec := h.inject(ctx, msg, mctx)
+	if h.ledger != nil && msg.Type == protocol.MessageTypeResponse {
+		delivered := msg
+		if dec.Action == proxy.DecisionModify {
+			delivered = dec.ModifiedMessage
+		}
+		h.ledger.note(msg, delivered, mctx)
+	}
+	return dec, nil
+}
+
+func (h *GremlinHandler) inject(ctx context.Context, msg *protocol.Message, mctx *proxy.MessageContext) *proxy.Decision {
 	target := -1
 	if h.targets != nil {
 		if target = slices.Index(h.targets, correlatedTool(msg, mctx)); target < 0 {
-			return &proxy.Decision{Action: proxy.DecisionSkip}, nil
+			return &proxy.Decision{Action: proxy.DecisionSkip}
 		}
 		h.tally(target, func(c *targetCount) {
 			if msg.GetMethod() == toolCallMethod {
@@ -134,9 +147,9 @@ func (h *GremlinHandler) HandleMessage(ctx context.Context, msg *protocol.Messag
 			ModifiedMessage: modified,
 			Reason:          fmt.Sprintf("gremlin:%s", g.Name()),
 			Metadata:        map[string]string{"gremlin": g.Name()},
-		}, nil
+		}
 	}
-	return &proxy.Decision{Action: proxy.DecisionSkip}, nil
+	return &proxy.Decision{Action: proxy.DecisionSkip}
 }
 
 func (h *GremlinHandler) record(name string, original, modified *protocol.Message, mctx *proxy.MessageContext, placement string) {

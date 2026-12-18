@@ -48,6 +48,9 @@ func checkKeys(node *yaml.Node, t reflect.Type, path string) error {
 			}
 		}
 	case reflect.Struct:
+		if node.Kind == yaml.ScalarNode && node.Tag != "!!null" {
+			return fmt.Errorf("line %d: %s: want a map of keys, got %q", node.Line, path, node.Value)
+		}
 		if node.Kind != yaml.MappingNode {
 			return nil
 		}

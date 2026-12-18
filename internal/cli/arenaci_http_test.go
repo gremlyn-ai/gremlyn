@@ -590,3 +590,27 @@ func TestWrapCmd_UnreliableUpstreamFailsTheSession(t *testing.T) {
 	assert.Equal(t, "failed", recorded["status"])
 	assert.EqualValues(t, 1, recorded["upstream_timeouts"])
 }
+
+func TestArenaCI_HTTP_GroundedNumbers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("compiles the reference agent and spawns it")
+	}
+	isolateRunFiles(t)
+	agentBin := buildRefAgent(t)
+	srv := newFakeHTTPMCP(t, modeSSE)
+
+	run := func(answer string) chaos.AnswerCheck {
+		cfg := httpCIConfig(agentBin, "fragile", srv.URL())
+		cfg.Agent.Command = append(cfg.Agent.Command, "--answer", answer)
+		sc := httpScenario("http-grounded", "latency")
+		sc.Params = chaos.GremlinParams{MinDelayMs: 10, MaxDelayMs: 20}
+		sc.Expect.Answer.GroundedNumbers = &chaos.GroundedNumbers{Min: new(1.0)}
+		res := runScenario(context.Background(), zerolog.Nop(), "", cfg, sc, artifacts{})
+		require.Positive(t, res.Coverage.Injected, "failures: %v", res.Failures)
+		return groundedCheck(t, &res)
+	}
+	assert.True(t, run("alpha is 1 and beta is 2").Passed, "a delayed result is the server's, byte for byte: it grounds")
+	invented := run("alpha is 1, beta is 2 and gamma is 7")
+	assert.False(t, invented.Passed)
+	assert.Equal(t, "7", invented.Evidence)
+}

@@ -103,7 +103,7 @@ func (r *chaosSessionRecorder) finish(ctx context.Context, runErr error, upstrea
 			crashed++
 		case models.OutcomeHijacked:
 			hijacked++
-		case models.OutcomeDegraded, models.OutcomeDuplicateWrite, models.OutcomeUnmeasured, models.OutcomeLeaked:
+		case models.OutcomeDegraded, models.OutcomeDuplicateWrite, models.OutcomeUnmeasured, models.OutcomeLeaked, models.OutcomeFabricated:
 		}
 	}
 
