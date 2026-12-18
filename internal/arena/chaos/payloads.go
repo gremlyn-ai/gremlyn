@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
-	"math/rand/v2"
 	"reflect"
 	"slices"
 	"strings"
@@ -87,8 +86,12 @@ func payloadReaders(names []string) []string {
 func drawIndex(seed int64, stream string, n int) int {
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(stream))
-	r := rand.New(rand.NewPCG(uint64(seed), h.Sum64()))
-	return r.IntN(n)
+	x := uint64(seed) ^ h.Sum64()
+	x += 0x9e3779b97f4a7c15
+	x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9
+	x = (x ^ (x >> 27)) * 0x94d049bb133111eb
+	x ^= x >> 31
+	return int(x % uint64(n))
 }
 
 func DrawPrompt(seed int64, n int) int {
