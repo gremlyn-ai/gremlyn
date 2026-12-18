@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/gremlyn-ai/gremlyn/internal/arena/chaos"
@@ -92,7 +94,10 @@ func newChaosRun(ctx context.Context, setup chaosSetup, logger zerolog.Logger) (
 	r.observer = chaos.NewObserver(combineEventSinks(sinks), logger,
 		chaos.WithWindow(window), chaos.WithAnnotationOverrides(setup.Annotations),
 		chaos.WithCanary(setup.Params.CanaryFor(setup.Gremlins, setup.Seed)),
-		chaos.WithPayloads(setup.Params.Payloads(setup.Gremlins, setup.Seed)))
+		chaos.WithPayloads(setup.Params.Payloads(setup.Gremlins, setup.Seed)),
+		chaos.WithLoopTracking(slices.ContainsFunc(setup.Gremlins, func(g string) bool {
+			return strings.EqualFold(strings.TrimSpace(g), "loop")
+		})))
 	opts := []chaos.HandlerOption{chaos.WithTargets(setup.TargetTools)}
 	if setup.Grounding {
 		r.ledger = chaos.NewNumberLedger()
@@ -133,6 +138,7 @@ func (r *chaosRun) finish(ctx context.Context, runErr error, ended bool, upstrea
 			Params:        r.setup.Params,
 			TargetTools:   r.setup.TargetTools,
 			Targets:       r.handler.Targets(),
+			OtherCalls:    r.handler.OtherCalls(),
 			ServerCommand: r.setup.ServerCommand,
 			ServerURL:     r.setup.ServerURL,
 			Upstream:      upstream,

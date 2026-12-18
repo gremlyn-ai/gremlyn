@@ -127,6 +127,7 @@ type EventDetails struct {
 	Placement     string     `json:"placement,omitempty"`
 	NextPayload   string     `json:"next_payload,omitempty"`
 	NextRepeated  bool       `json:"next_repeated,omitempty"`
+	NextIdentical bool       `json:"next_identical,omitempty"`
 	Check         string     `json:"check,omitempty"`
 	Evidence      string     `json:"evidence,omitempty"`
 	Mutations     []Mutation `json:"mutations,omitempty"`

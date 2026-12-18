@@ -1,10 +1,8 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/gremlyn-ai/gremlyn/internal/arena/chaos"
@@ -111,19 +109,11 @@ func NewArenaReportCmd() *cobra.Command {
 }
 
 func readCIResult(path string) (CIResult, error) {
-	var r CIResult
-	data, err := os.ReadFile(path)
+	data, _, err := readRegularFile(path, maxReport)
 	if err != nil {
-		return r, fmt.Errorf("reading report %q: %w", path, err)
+		return CIResult{}, fmt.Errorf("reading report %q: %w", path, err)
 	}
-	if err := json.Unmarshal(data, &r); err != nil {
-		return r, fmt.Errorf("parsing report %q: %w", path, err)
-	}
-	if r.version() > reportSchemaVersion {
-		return r, fmt.Errorf("report %q has schema_version %d, this gremlyn reads up to %d: upgrade gremlyn",
-			path, r.SchemaVersion, reportSchemaVersion)
-	}
-	return r, nil
+	return parseCIResult(path, data)
 }
 
 func renderSlack(w io.Writer, cur, base *CIResult) {
@@ -457,6 +447,9 @@ func renderMarkdown(w io.Writer, cur, base *CIResult) {
 				lines[j] = targetLine(t)
 			}
 			_, _ = fmt.Fprintf(w, "- **Targets:** %s\n", strings.Join(lines, "; "))
+		}
+		if s.Loop != nil {
+			_, _ = fmt.Fprintf(w, "- **Loop:** %s.\n", loopLine(s.Loop))
 		}
 		if s.Coverage.Injected == 0 {
 			if len(s.Targets) > 0 {

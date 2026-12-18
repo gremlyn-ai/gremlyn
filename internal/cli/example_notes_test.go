@@ -214,7 +214,9 @@ func TestExampleNotesServer_TargetToolsAimTheTimeout(t *testing.T) {
 
 	both, _ := runAimed(t, "", cfg, sc, targetTools{"create_note", "delete_note"})
 	assert.True(t, both.Report.Measured)
-	assert.Contains(t, both.Failures, `target "delete_note" was never called, so no gremlin reached it`)
+	assert.Contains(t, both.Failures, `target "delete_note" was never called, so no gremlin reached it; the agent called list_notes (1) instead`)
+	assert.Equal(t, []chaos.ToolCalls{{Tool: "list_notes", Calls: 1}}, both.Targets[1].CalledInstead,
+		"another target is not a call made instead")
 
 	typo, _ := runAimed(t, "", cfg, sc, targetTools{"create_notes"})
 	assert.Contains(t, typo.Failures, `target "create_notes" is not offered by the server: no tools/list the run saw lists it (check the name)`)

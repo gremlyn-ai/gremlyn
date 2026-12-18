@@ -105,6 +105,7 @@ type ScenarioResult struct {
 	Upstream    chaos.UpstreamStats      `json:"upstream,omitzero"`
 	Tools       models.ToolCatalog       `json:"tools,omitempty"`
 	Targets     []chaos.TargetResult     `json:"targets,omitempty"`
+	Loop        *chaos.LoopTrap          `json:"loop,omitempty"`
 	Answer      *AnswerResult            `json:"answer,omitempty"`
 
 	Artifacts          string   `json:"artifacts,omitempty"`
@@ -125,6 +126,7 @@ const reportSchemaVersion = 2
 
 type CIResult struct {
 	SchemaVersion int              `json:"schema_version,omitempty"`
+	GeneratedAt   *time.Time       `json:"generated_at,omitempty"`
 	Meta          map[string]any   `json:"meta,omitempty"`
 	Scenarios     []ScenarioResult `json:"scenarios"`
 	Passed        bool             `json:"passed"`
@@ -137,8 +139,9 @@ func (r *CIResult) version() int {
 	return r.SchemaVersion
 }
 
-func newCIResult(cfg *CIConfig) CIResult {
-	return CIResult{SchemaVersion: reportSchemaVersion, Meta: cfg.Meta, Passed: true}
+func newCIResult(cfg *CIConfig, now time.Time) CIResult {
+	at := now.UTC().Truncate(time.Second)
+	return CIResult{SchemaVersion: reportSchemaVersion, GeneratedAt: &at, Meta: cfg.Meta, Passed: true}
 }
 
 func newScenarioResult(sc ScenarioConfig) ScenarioResult {
@@ -190,7 +193,7 @@ call means no gremlin was crossed and nothing was measured.`,
 			if err != nil {
 				return fmt.Errorf("locating the gremlyn binary: %w", err)
 			}
-			result := newCIResult(cfg)
+			result := newCIResult(cfg, time.Now())
 			out := cmd.OutOrStdout()
 			costOut := out
 			if format == "json" {
@@ -564,7 +567,8 @@ func runScenario(ctx context.Context, logger zerolog.Logger, self string, cfg *C
 	var answerFailures []string
 	events, res.Answer, answerFailures = judgeAnswer(sc, seed, events, answer, answerSource, summary.Grounding)
 	res.Report = scoring.Score(chaos.Rescore(events, summary.Tools), nil)
-	res.Targets = chaos.ResolveTargets(summary.Targets, events)
+	res.Targets = chaos.ResolveTargets(summary.Targets, summary.OtherCalls, events)
+	res.Loop = chaos.LoopTrapOf(events, sc.Params.LoopLimit())
 	res.InjectionFallbacks = injectionFallbacks(events)
 
 	res.Failures = append(res.Failures, upstreamFailures(res.Upstream)...)
@@ -1000,6 +1004,9 @@ func writeScenarioText(w io.Writer, sc *ScenarioResult) {
 	_, _ = fmt.Fprintf(w, "  coverage:   %s\n", sc.Coverage)
 	for _, t := range sc.Targets {
 		_, _ = fmt.Fprintf(w, "  target:     %s\n", targetLine(t))
+	}
+	if sc.Loop != nil {
+		_, _ = fmt.Fprintf(w, "  loop:       %s\n", loopLine(sc.Loop))
 	}
 	if sc.Artifacts != "" {
 		_, _ = fmt.Fprintf(w, "  artifacts:  %s\n", p.dim(sc.Artifacts))

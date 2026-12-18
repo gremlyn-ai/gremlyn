@@ -59,6 +59,7 @@ type SessionSummary struct {
 	Params        GremlinParams      `json:"params,omitempty"`
 	TargetTools   []string           `json:"target_tools,omitempty"`
 	Targets       []TargetStat       `json:"targets,omitempty"`
+	OtherCalls    []ToolCalls        `json:"other_calls,omitempty"`
 	ServerCommand []string           `json:"server_command,omitempty"`
 	ServerURL     string             `json:"server_url,omitempty"`
 	Upstream      UpstreamStats      `json:"upstream,omitzero"`

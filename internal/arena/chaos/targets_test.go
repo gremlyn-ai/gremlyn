@@ -376,10 +376,10 @@ func TestResolveTargets(t *testing.T) {
 		{Name: "delete_note", Called: 1, Injected: 1},
 		{Name: "create_note", Called: 1, Injected: 1},
 	}
-	got := ResolveTargets(stats, events)
+	got := ResolveTargets(stats, nil, events)
 	require.Len(t, got, 4)
 	assert.Equal(t, []TargetState{TargetNeverCalled, TargetNotInjected, TargetUnobserved, TargetScored},
 		[]TargetState{got[0].State, got[1].State, got[2].State, got[3].State})
 	assert.Equal(t, 1, got[3].Scored, "an unmeasured event is not a score")
-	assert.Nil(t, ResolveTargets(nil, events))
+	assert.Nil(t, ResolveTargets(nil, nil, events))
 }
