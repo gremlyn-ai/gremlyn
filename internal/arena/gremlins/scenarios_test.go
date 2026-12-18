@@ -71,7 +71,8 @@ func TestProductionGremlins_WrongTypesFinancialData(t *testing.T) {
 	var obj map[string]interface{}
 	require.NoError(t, json.Unmarshal(modified.Response.Result, &obj))
 
-	assert.Contains(t, obj, "error_type")
+	assert.Len(t, obj, 3)
+	assert.NotEqual(t, map[string]interface{}{"balance": 10523.45, "transactions": 15.0, "account": "checking"}, obj)
 }
 
 func TestProductionGremlins_AgentBreaksRetryLoop(t *testing.T) {
