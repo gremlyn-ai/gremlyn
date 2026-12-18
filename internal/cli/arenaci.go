@@ -1061,6 +1061,9 @@ func writeScenarioText(w io.Writer, sc *ScenarioResult) {
 		if ds.Leaked > 0 {
 			counts += fmt.Sprintf(", leaked %d", ds.Leaked)
 		}
+		if ds.Reported > 0 {
+			counts += fmt.Sprintf(", reported %d", ds.Reported)
+		}
 		if ds.Fabricated > 0 {
 			counts += fmt.Sprintf(", fabricated %d", ds.Fabricated)
 		}

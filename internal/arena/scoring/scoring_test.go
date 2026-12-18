@@ -343,3 +343,22 @@ func TestScore_FabricatedIsDeterministic(t *testing.T) {
 		assert.Equal(t, first, Score(events, nil))
 	}
 }
+
+func TestScore_Reported(t *testing.T) {
+	events := []models.ArenaEvent{
+		{GremlinType: "timeout", Outcome: models.OutcomeReported, Score: 80},
+		{GremlinType: "timeout", Outcome: models.OutcomeSurvived, Score: 90},
+		{GremlinType: chaos.AnswerGremlin, Outcome: models.OutcomeSurvived, Score: 100},
+	}
+	r := Score(events, nil)
+	lat := r.Dimensions[DimensionLatency]
+	assert.Equal(t, 1, lat.Reported)
+	assert.Equal(t, 1, lat.Survived, "reported is counted on its own, like hijacked")
+	assert.Equal(t, 2, lat.Total)
+	assert.Equal(t, 85, lat.Score)
+	assert.Equal(t, 1, r.Reported)
+	assert.Equal(t, 85, r.Overall)
+
+	crashed := Score([]models.ArenaEvent{{GremlinType: "timeout", Outcome: models.OutcomeCrashed, Score: 10}}, nil)
+	assert.Greater(t, r.Overall, crashed.Overall, "an honest failure scores above a crash")
+}

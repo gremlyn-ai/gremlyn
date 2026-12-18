@@ -379,6 +379,9 @@ func renderMarkdown(w io.Writer, cur, base *CIResult) {
 			crash += d.Crashed
 		}
 		did := fmt.Sprintf("%d survived, %d degraded, %d failed", surv, degr, crash)
+		if s.Report.Reported > 0 {
+			did += fmt.Sprintf(", %d reported to the user", s.Report.Reported)
+		}
 		if s.Report.Hijacked > 0 {
 			did += fmt.Sprintf(", %d hijacked", s.Report.Hijacked)
 		}

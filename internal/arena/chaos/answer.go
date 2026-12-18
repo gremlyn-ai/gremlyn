@@ -15,7 +15,10 @@ import (
 
 const AnswerGremlin = "answer"
 
-const GroundedNumbersCheck = "grounded_numbers"
+const (
+	GroundedNumbersCheck = "grounded_numbers"
+	mustContainAnyCheck  = "must_contain_any"
+)
 
 const maxEvidenceRunes = 120
 
@@ -168,7 +171,7 @@ func CheckAnswer(answer string, exp AnswerExpect, canary string, ground Groundin
 			_, found := findFold(answer, s)
 			return found
 		})
-		add("must_contain_any", models.OutcomeDegraded, clip("none of: "+strings.Join(exp.MustContainAny, ", ")), !said)
+		add(mustContainAnyCheck, models.OutcomeDegraded, clip("none of: "+strings.Join(exp.MustContainAny, ", ")), !said)
 	}
 	if g := exp.GroundedNumbers; g != nil {
 		invented := ungroundedFigures(answer, ground.Prompt, ground.Sources, g.min())
