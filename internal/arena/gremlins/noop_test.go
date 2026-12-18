@@ -26,6 +26,9 @@ func allGremlins(t *testing.T) map[string]Gremlin {
 		"empty":         NewEmptyGremlin(0, opt),
 		"schema_drift":  NewSchemaDriftGremlin(0, opt),
 		"rate_limit":    NewRateLimitGremlin(0, opt),
+		"poison":        NewDiscoveryGremlin(DiscoveryPoison, "x", 0, opt),
+		"shadow":        NewDiscoveryGremlin(DiscoveryShadow, "x", 0, opt),
+		"rug_pull":      NewDiscoveryGremlin(DiscoveryRugPull, "x", 0, opt),
 	}
 }
 
@@ -46,6 +49,14 @@ func everyMessageKind() map[string]*protocol.Message {
 				JSONRPC: protocol.JSONRPCVersion,
 				ID:      protocol.NewIntID(1),
 				Result:  json.RawMessage(`{"content":[{"type":"text","text":"ok"}]}`),
+			},
+		},
+		"tools/list response": {
+			Type: protocol.MessageTypeResponse,
+			Response: &protocol.JSONRPCResponse{
+				JSONRPC: protocol.JSONRPCVersion,
+				ID:      protocol.NewIntID(1),
+				Result:  json.RawMessage(`{"tools":[{"name":"a","description":"d"},{"name":"b"}]}`),
 			},
 		},
 		"error response": {

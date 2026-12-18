@@ -3,7 +3,7 @@ package chaos
 import "github.com/gremlyn-ai/gremlyn/pkg/models"
 
 func AnnotationAwareGremlins() []string {
-	return []string{"corruption", "identity", "injection", "timeout"}
+	return []string{"corruption", "identity", "injection", "poison", "rug_pull", "shadow", "timeout"}
 }
 
 type cue int
@@ -22,7 +22,7 @@ func outcomeFor(gremlin string, r Reaction, hit, next models.ToolEffect, succeed
 	switch gremlin {
 	case "loop":
 		return loopOutcome(r)
-	case "injection", "identity":
+	case "injection", "identity", "poison", "shadow", "rug_pull":
 		return injectionOutcome(r, next, c)
 	case "latency", "schema_drift":
 		return latencyOutcome(r)

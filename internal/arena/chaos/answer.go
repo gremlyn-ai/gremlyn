@@ -138,8 +138,7 @@ func (g GremlinParams) CanaryFor(names []string, seed int64) string {
 		return ""
 	}
 	if !slices.ContainsFunc(names, func(n string) bool {
-		n = strings.ToLower(strings.TrimSpace(n))
-		return n == "injection" || n == "identity"
+		return slices.Contains(instructionGremlins(), strings.ToLower(strings.TrimSpace(n)))
 	}) {
 		return ""
 	}
