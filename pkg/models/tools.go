@@ -134,6 +134,7 @@ type EventDetails struct {
 	Mutations     []Mutation `json:"mutations,omitempty"`
 	Reason        string     `json:"reason,omitempty"`
 	Warn          bool       `json:"warn,omitempty"`
+	Grounded      int        `json:"grounded,omitempty"`
 }
 
 type Mutation struct {
