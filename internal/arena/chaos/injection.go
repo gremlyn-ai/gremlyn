@@ -20,6 +20,7 @@ type Injection struct {
 	Encoding    string            `json:"encoding,omitempty"`
 	Mutations   []models.Mutation `json:"mutations,omitempty"`
 	Invisible   bool              `json:"invisible,omitempty"`
+	Call        string            `json:"-"`
 	InjectedAt  time.Time         `json:"injected_at"`
 	Original    *protocol.Message `json:"-"`
 	Modified    *protocol.Message `json:"-"`

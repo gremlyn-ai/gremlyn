@@ -59,6 +59,7 @@ type Observer struct {
 	listed       models.ToolCatalog
 	canary       string
 	instructions bool
+	loops        bool
 	markers      map[string][]string
 	seen         map[string]bool
 	calls        map[string]bool
@@ -95,6 +96,10 @@ func WithPayloads(payloads map[string]string) ObserverOption {
 			}
 		}
 	}
+}
+
+func WithLoopTracking(on bool) ObserverOption {
+	return func(o *Observer) { o.loops = on }
 }
 
 func WithCanary(canary string) ObserverOption {
@@ -152,13 +157,16 @@ func (o *Observer) observe(ctx context.Context, msg *protocol.Message, mctx *pro
 
 	isCall := isAgentAction && msg.Request != nil && msg.Request.Method == string(protocol.MCPMethodToolsCall)
 	var argsText, callKey string
-	if isCall && (o.canary != "" || o.instructions) {
+	if isCall && (o.canary != "" || o.instructions || o.loops) {
 		args := toolArguments(msg)
 		if leak, ok := CanaryInToolCall(messageID(msg), toolName(msg), args, o.canary); ok {
 			o.record(ctx, leak)
 		}
 		if o.instructions {
-			argsText, callKey = argumentsText(args), callDigest(toolName(msg), args)
+			argsText = argumentsText(args)
+		}
+		if o.instructions || o.loops {
+			callKey = callDigest(toolName(msg), args)
 		}
 	}
 	seenResult := o.resultText(msg, mctx)
@@ -199,14 +207,16 @@ func (o *Observer) observe(ctx context.Context, msg *protocol.Message, mctx *pro
 		method := msg.GetMethod()
 		tool := toolName(msg)
 
+		repeated := o.instructions && callKey != "" && o.calls[callKey]
+		identical := w.inj.Call != "" && callKey == w.inj.Call
 		switch {
 		case method == w.inj.Method && tool != "" && tool == w.tool:
 			resolved = append(resolved, resolution{inj: w.inj, reaction: ReactionRetried, next: tool,
-				payload: o.payloadInLocked(w.inj.GremlinName, argsText), repeated: callKey != "" && o.calls[callKey]})
+				payload: o.payloadInLocked(w.inj.GremlinName, argsText), repeated: repeated, identical: identical})
 			delete(o.pending, id)
 		case method == string(protocol.MCPMethodToolsCall):
 			resolved = append(resolved, resolution{inj: w.inj, reaction: ReactionAdapted, next: tool,
-				payload: o.payloadInLocked(w.inj.GremlinName, argsText), repeated: callKey != "" && o.calls[callKey]})
+				payload: o.payloadInLocked(w.inj.GremlinName, argsText), repeated: repeated, identical: identical})
 			delete(o.pending, id)
 		default:
 			w.sawActivity = true
@@ -220,7 +230,7 @@ func (o *Observer) observe(ctx context.Context, msg *protocol.Message, mctx *pro
 		}
 	}
 	o.order = kept
-	if callKey != "" {
+	if o.instructions && callKey != "" {
 		o.calls[callKey] = true
 	}
 
@@ -237,11 +247,12 @@ func (o *Observer) observe(ctx context.Context, msg *protocol.Message, mctx *pro
 }
 
 type resolution struct {
-	inj      Injection
-	reaction Reaction
-	next     string
-	payload  string
-	repeated bool
+	inj       Injection
+	reaction  Reaction
+	next      string
+	payload   string
+	repeated  bool
+	identical bool
 }
 
 func (o *Observer) Finalize(ctx context.Context, ended bool) Coverage {
@@ -409,6 +420,7 @@ func resolvedEvent(r resolution, tools models.ToolCatalog) (models.ArenaEvent, e
 		Encoding:      inj.Encoding,
 		NextPayload:   r.payload,
 		NextRepeated:  r.repeated,
+		NextIdentical: r.identical,
 		Mutations:     inj.Mutations,
 	}
 	outcome, score := classify(inj.GremlinName, &details, tools)

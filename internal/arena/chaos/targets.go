@@ -38,11 +38,26 @@ type TargetStat struct {
 
 type TargetResult struct {
 	TargetStat
-	Scored int         `json:"scored"`
-	State  TargetState `json:"state"`
+	Scored        int         `json:"scored"`
+	State         TargetState `json:"state"`
+	CalledInstead []ToolCalls `json:"called_instead,omitempty"`
 }
 
-func ResolveTargets(stats []TargetStat, events []models.ArenaEvent) []TargetResult {
+type ToolCalls struct {
+	Tool  string `json:"tool"`
+	Calls int    `json:"calls"`
+}
+
+func sortToolCalls(ts []ToolCalls) {
+	slices.SortFunc(ts, func(a, b ToolCalls) int {
+		if a.Calls != b.Calls {
+			return b.Calls - a.Calls
+		}
+		return strings.Compare(a.Tool, b.Tool)
+	})
+}
+
+func ResolveTargets(stats []TargetStat, others []ToolCalls, events []models.ArenaEvent) []TargetResult {
 	if stats == nil {
 		return nil
 	}
@@ -59,6 +74,7 @@ func ResolveTargets(stats []TargetStat, events []models.ArenaEvent) []TargetResu
 		switch {
 		case s.Called == 0:
 			r.State = TargetNeverCalled
+			r.CalledInstead = slices.Clone(others)
 		case s.Injected == 0:
 			r.State = TargetNotInjected
 		case r.Scored == 0:

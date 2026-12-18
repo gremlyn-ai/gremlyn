@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gremlyn-ai/gremlyn/internal/arena/chaos"
 	"github.com/stretchr/testify/assert"
@@ -31,9 +32,10 @@ func TestNewScenarioResult_CarriesTheScenario(t *testing.T) {
 }
 
 func TestCIResult_SchemaVersionComesFirst(t *testing.T) {
-	data, err := json.Marshal(newCIResult(&CIConfig{Meta: map[string]any{"suite": "nightly"}}))
+	now := time.Date(2026, 12, 13, 9, 30, 15, 999, time.FixedZone("CET", 3600))
+	data, err := json.Marshal(newCIResult(&CIConfig{Meta: map[string]any{"suite": "nightly"}}, now))
 	require.NoError(t, err)
-	assert.True(t, bytes.HasPrefix(data, []byte(`{"schema_version":2,`)), string(data))
+	assert.True(t, bytes.HasPrefix(data, []byte(`{"schema_version":2,"generated_at":"2026-12-13T08:30:15Z",`)), string(data))
 	assert.Contains(t, string(data), `"meta":{"suite":"nightly"}`)
 }
 

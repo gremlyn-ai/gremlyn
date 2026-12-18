@@ -26,6 +26,7 @@ type GremlinHandler struct {
 	counts    []targetCount
 	watched   map[string]struct{}
 	listed    map[string]struct{}
+	others    map[string]int
 	complete  bool
 	mu        sync.Mutex
 	sink      InjectionSink
@@ -139,6 +140,9 @@ func (h *GremlinHandler) inject(ctx context.Context, msg *protocol.Message, mctx
 	target := -1
 	if h.targets != nil {
 		if target = slices.Index(h.targets, correlatedTool(msg, mctx)); target < 0 {
+			if msg.GetMethod() == toolCallMethod {
+				h.noteOther(toolName(msg))
+			}
 			return &proxy.Decision{Action: proxy.DecisionSkip}
 		}
 		h.tally(target, func(c *targetCount) {
@@ -223,6 +227,7 @@ func (h *GremlinHandler) record(name string, original, modified *protocol.Messag
 		Tool:        correlatedTool(original, mctx),
 		Succeeded:   succeeded(original),
 		Placement:   placement,
+		Call:        loopCall(name, original, mctx),
 		Encoding:    encoding,
 		InjectedAt:  h.now(),
 		Original:    original,
@@ -236,6 +241,53 @@ func (h *GremlinHandler) record(name string, original, modified *protocol.Messag
 		}
 	}
 	h.sink.RecordInjection(inj)
+}
+
+func loopCall(gremlin string, original *protocol.Message, mctx *proxy.MessageContext) string {
+	if gremlin != "loop" || original == nil || original.Type != protocol.MessageTypeResponse ||
+		mctx == nil || mctx.CorrelatedRequest == nil {
+		return ""
+	}
+	req := mctx.CorrelatedRequest
+	if req.Request == nil || req.Request.Method != toolCallMethod {
+		return ""
+	}
+	return callDigest(toolName(req), toolArguments(req))
+}
+
+const maxOtherTools = 64
+
+func (h *GremlinHandler) noteOther(name string) {
+	if name == "" {
+		return
+	}
+	name = safeName(name)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.others == nil {
+		h.others = map[string]int{}
+	}
+	if _, ok := h.others[name]; !ok && len(h.others) >= maxOtherTools {
+		return
+	}
+	h.others[name]++
+}
+
+func (h *GremlinHandler) OtherCalls() []ToolCalls {
+	if h == nil {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.others) == 0 {
+		return nil
+	}
+	out := make([]ToolCalls, 0, len(h.others))
+	for name, n := range h.others {
+		out = append(out, ToolCalls{Tool: name, Calls: n})
+	}
+	sortToolCalls(out)
+	return out
 }
 
 func (h *GremlinHandler) reserve(i int) bool {

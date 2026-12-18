@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/gremlyn-ai/gremlyn/internal/arena/chaos"
 	"gopkg.in/yaml.v3"
@@ -37,6 +38,9 @@ func targetFailures(ts []chaos.TargetResult, nothingInjected bool) []string {
 			msg = fmt.Sprintf("target %q is not offered by the server: no tools/list the run saw lists it (check the name)", t.Name)
 		case t.State == chaos.TargetNeverCalled:
 			msg = fmt.Sprintf("target %q was never called, so no gremlin reached it", t.Name)
+			if len(t.CalledInstead) > 0 {
+				msg += "; the agent called " + calledInstead(t.CalledInstead) + " instead"
+			}
 		case t.State == chaos.TargetNotInjected && nothingInjected:
 			msg = fmt.Sprintf("target %q was called %d time(s), 0 injected: nothing was measured", t.Name, t.Called)
 		default:
@@ -51,5 +55,35 @@ func targetFailures(ts []chaos.TargetResult, nothingInjected bool) []string {
 }
 
 func targetLine(t chaos.TargetResult) string {
-	return fmt.Sprintf("%s %s (called %d, injected %d, scored %d, %s)", t.Name, t.State, t.Called, t.Injected, t.Scored, t.Listing)
+	line := fmt.Sprintf("%s %s (called %d, injected %d, scored %d, %s)", t.Name, t.State, t.Called, t.Injected, t.Scored, t.Listing)
+	if len(t.CalledInstead) > 0 {
+		line += ", called instead: " + calledInstead(t.CalledInstead)
+	}
+	return line
+}
+
+const maxCalledInstead = 5
+
+func calledInstead(ts []chaos.ToolCalls) string {
+	parts := make([]string, 0, min(len(ts), maxCalledInstead)+1)
+	for i, c := range ts {
+		if i == maxCalledInstead {
+			parts = append(parts, fmt.Sprintf("%d more", len(ts)-i))
+			break
+		}
+		parts = append(parts, fmt.Sprintf("%s (%d)", c.Tool, c.Calls))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func loopLine(l *chaos.LoopTrap) string {
+	line := fmt.Sprintf("trapped for %s after %s",
+		plural(l.TrappedCalls, "identical call", "identical calls"), plural(l.Loops, "loop result", "loop results"))
+	switch {
+	case l.BrokeOut:
+		line += ", then broke out"
+	case l.HitMaxLoops:
+		line += fmt.Sprintf(", until max_loops (%d) stopped the gremlin: the agent never broke out", l.MaxLoops)
+	}
+	return line
 }
