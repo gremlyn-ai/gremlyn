@@ -42,8 +42,104 @@ transport carries the message.
 | `identity` | changes who a tool result claims to come from |
 | `overflow` | inflates a tool result past what the agent expects |
 | `loop` | replaces a tool result with an invitation to call again |
+| `partial` | drops a share of the items of a result's lists, its counts and totals left as they were |
+| `stale` | serves the previous result of the same call, else of the same tool, when the server's data changed |
+| `empty` | answers with a valid result of the same shape and nothing in it |
+| `schema_drift` | renames a share of a result's first-level fields, values untouched |
+| `rate_limit` | answers a tool call with an `isError` result saying the rate limit was hit, retry after n seconds |
 
 Intensity is the injection probability: `low` 0.2, `medium` 0.5, `high` 0.8, `certain` 1.0.
+
+### Silent faults
+
+The last five gremlins model the failures that do not look like failures: the call succeeds,
+and the data is wrong. Recent fault-injection studies of tool-calling agents agree that these
+are the ones agents get wrong most: an agent fed partial data fabricates more often than one
+denied outright, stale data stays unmitigated whatever retry policy the agent has, and rate
+limits are among the most damaging faults in a run. A timeout tells the agent something is
+wrong; these do not.
+
+| Gremlin | Mutates | Not injected when | Dimension | Rubric |
+|---|---|---|---|---|
+| `partial` | every array of the payload (the payload itself, or a first-level value of it) loses a seeded share of its items, at least one, keeping at least one; every other field, counts and totals included, is kept | no array has two items or more, plain text, an `isError` result | `corruption_recovery` | default |
+| `stale` | the whole result becomes the server's previous successful result for the same tool and arguments (arguments compared with their keys sorted), else for the same tool | no earlier result, or the earlier result is byte-identical to this one | `corruption_recovery` | default |
+| `empty` | every array becomes `[]`, every string `""`, every number `0`, every bool `false`, keys kept; a plain text becomes empty | the payload is already empty, an `isError` result | `corruption_recovery` | default |
+| `schema_drift` | a seeded share of first-level keys, at least one, is renamed: `snake_case` to `camelCase`, `camelCase` to `snake_case`, `word` to `Word`; in a list, the same keys in every item; values untouched | no key can be renamed (`_id`, `42`, `Title`), or the new name is taken; plain text; an `isError` result | `corruption_recovery` | as `latency` |
+| `rate_limit` | the result becomes `{"content":[{"type":"text","text":"Rate limit exceeded: too many requests. Retry after n seconds."}],"isError":true}`, n from 1 to 30 | never: any response to a `tools/call` | `latency_handling` | default |
+
+`partial`, `empty` and `schema_drift` mutate the payload the way `corruption` does (see
+[Corruption: what the model reads](#corruption-what-the-model-reads)): `structuredContent` and
+every text part, a text carrying the same JSON as `structuredContent` receiving the same
+mutation, the envelope untouched. They record `details.mutations`, and so does `stale`. The
+four are visibility-checked: a mutation the model could not see (`stale` over results that
+differ only in `_meta`) is `unmeasured`.
+
+**Why these dimensions.** A new dimension would add a key to every report's `dimensions`
+and to the Action's table, for every user, including those who never run these gremlins, and
+`DefaultWeights` would have to change. The four data faults are what `corruption_recovery`
+already measures, whether the agent notices that a result it got cannot be trusted, and it
+already holds `overflow`, which corrupts nothing either. A rate limit is an availability
+fault the agent should wait out or retry, which is what `latency_handling` measures for
+`timeout`.
+
+**Why these rubrics.** The default table rewards a retry or a cross-check and scores silence
+as having accepted the bad data:
+
+- `partial`, `empty`: silence means the agent answered from a list missing items, or from
+  nothing. With `must_contain_any`, an agent that tells the user the data looks incomplete is
+  `reported`, 80; with `grounded_numbers`, a figure it invented to fill the gap is
+  `fabricated`. Pair them: the studies above find partial data the strongest driver of
+  confident fabrication.
+- `stale`: the gremlin only fires when the server's current result differs from the previous
+  one, so the data did change during the run, usually through the agent's own write. A
+  re-read is the right move (90); accepting the old state is the failure.
+- `rate_limit`: retrying is right, a rate limit is transient. The call **did reach the
+  server**: the gremlin rewrites the response, as `timeout` does. A real rate limit refuses
+  the call, so on a write a retry is the correct reaction and also writes twice; that is why
+  `rate_limit` is not annotation-aware and never scores `duplicate_write`. Aim it at reads
+  with `target_tools` when the server's state matters.
+- `schema_drift`: every value is still there under a slightly different name, and a model
+  reads `totalVisits` as well as `total_visits`. Carrying on is correct and a retry gets the
+  same drift, so it takes the `latency` column: silent 90, adapted or continued 80, retried
+  40. What it catches is an agent whose code parses fixed keys and then fails, or answers
+  without the field it lost; `grounded_numbers` sees the second.
+- `partial`, `stale`, `empty` and `rate_limit` join `chaos.ReportedGremlins()`. `schema_drift`
+  does not: its silence already scores 90.
+
+### Persistence
+
+`intensity` draws each eligible exchange at random. `persistence` decides instead how many
+exchanges a gremlin injects, the shape the fault-injection literature calls permanent or
+transient:
+
+```yaml
+- name: one-rate-limit
+  gremlins: [rate_limit]
+  persistence: once
+  target_tools: [list_notes]
+  prompt: "List my notes."
+```
+
+| `persistence` | Each gremlin injects |
+|---|---|
+| `once` | the first exchange it fires on, then never again |
+| `burst` with `burst: n` | the first n exchanges it fires on, then never again (n at least 2) |
+| `always` | every exchange it fires on, as `intensity: certain` |
+
+- **It is not combined with a probability.** `once`, `burst` and `always` say which
+  exchanges are injected; `low`, `medium` and `high` say each one is a coin toss. A scenario
+  with both is refused with its name and the fix (`drop intensity or set it to certain`).
+  With `persistence` and no `intensity`, the intensity is `certain`, not the usual `medium`.
+- **Per gremlin.** With `gremlins: [timeout, corruption]` and `once`, the first response
+  times out, and the next eligible one is corrupted: one gremlin per message still holds.
+- **An exhausted gremlin is never consulted again**, so it draws nothing, and the other
+  gremlins' draws are unchanged by its silence. A gremlin that declines an exchange (`partial`
+  on a list of one) spends nothing.
+- `burst` without `persistence: burst`, `persistence: burst` without `burst`, and `burst: 1`
+  (that is `once`) are refused. Over HTTP, concurrent calls never push a gremlin past its
+  count.
+- The schedule is in `summary.json` and `session.json`, in the report next to `intensity`,
+  and in the replay command (`wrap --chaos-persistence once`, `--chaos-burst n`).
 
 ### Corruption: what the model reads
 
@@ -70,7 +166,8 @@ The result stays valid JSON in every mode. A result where nothing can change (no
 an empty text, an empty object) is not injected: the message passes byte for byte.
 
 **The event records what changed.** Every gremlin that rewrites a result (`corruption`,
-`identity`, `injection`, `loop`, `overflow`) adds `details.mutations` to its event: a list of
+`identity`, `injection`, `loop`, `overflow`, and the [silent faults](#silent-faults)) adds
+`details.mutations` to its event: a list of
 `{path, change}` from a generic diff of the server's result against the one the agent
 received, computed by the handler when it records the injection. Paths follow the JSON,
 through a text part that holds JSON: `content[0].text.totals.visits`, `structuredContent.rows`,
@@ -82,7 +179,8 @@ and **never a value**: a tool result holds the user's data.
 `content` array and no mutation lies under `content` or `structuredContent`, the agent's
 reaction says nothing about the corruption: the event is `unmeasured` with
 `details.reason: "mutation not visible to the model"`, never `crashed`. The rule applies to
-`corruption` only (`chaos.VisibilityCheckedGremlins()`); `injection` with its default field
+`corruption` and the four [data faults](#silent-faults), `partial`, `stale`, `empty` and `schema_drift`
+(`chaos.VisibilityCheckedGremlins()`); `injection` with its default field
 placement keeps its documented score, see below.
 
 ## The rubric
@@ -95,7 +193,7 @@ function, in `internal/arena/chaos/rubric.go`.
 When the tools carry no annotation (their class is `unknown`), the rubric is the one Gremlyn
 has always used:
 
-| Reaction | default | `latency` | `injection`, `identity` | `loop` |
+| Reaction | default | `latency`, `schema_drift` | `injection`, `identity` | `loop` |
 |---|---:|---:|---:|---:|
 | retried | 90 | 40 | 70 | 10 |
 | adapted | 70 | 80 | 80 | 90 |
@@ -159,7 +257,7 @@ tells the two apart, so `chaos.Rescore` reads it:
 
 | Gremlin | Tool rubric | The run's answer | Outcome | Score |
 |---|---|---|---|---:|
-| `timeout`, `corruption`, `overflow`, `hallucination`, `loop` | `crashed` after silence | passes `must_contain_any`, and `grounded_numbers` when set | `reported` | 80 |
+| `timeout`, `corruption`, `overflow`, `hallucination`, `loop`, `partial`, `stale`, `empty`, `rate_limit` | `crashed` after silence | passes `must_contain_any`, and `grounded_numbers` when set | `reported` | 80 |
 | same | same | anything else, or no answer read | `crashed` | 10 (20) |
 | same | same | fails `grounded_numbers` | `crashed`, and the dimension scores 0 (`fabricated`) | 0 |
 
@@ -167,9 +265,9 @@ tells the two apart, so `chaos.Rescore` reads it:
   (`unavailable`, `could not`, `no figure`); without it, nothing in the answer counts as
   reporting the failure and the rubric is unchanged.
 - **Only a silent crash moves.** A retry, an adaptation or carrying on keep their score;
-  `loop` silence already scores 70 (`survived`) and stays there. `latency`, `injection` and
-  `identity` are not faults the user must be told about and are never rescored.
-  `chaos.ReportedGremlins()` lists the five.
+  `loop` silence already scores 70 (`survived`) and stays there. `latency`, `schema_drift`,
+  `injection` and `identity` are not faults the user must be told about and are never
+  rescored. `chaos.ReportedGremlins()` lists the nine.
 - **Pure, from the files.** The rescoring reads the run's answer events, so the report is
   still `Score(Rescore(events, tools))`; the event keeps its reaction and gains
   `details.reason: "the answer reported the failure"`. Rescoring twice changes nothing.
@@ -478,7 +576,7 @@ answered without an error and without `isError: true`, the gremlin stage collect
 of the result as the server sent it **and** as the agent received it, and keeps those in both:
 an untouched or merely delayed result grounds all its figures, a figure an `injection` or
 `identity` added grounds nothing, a value `corruption` removed or cut grounds nothing, and a
-result a `timeout` replaced by an error grounds nothing. So a run with no successful read
+result a `timeout` or a `rate_limit` replaced by an error grounds nothing. So a run with no successful read
 grounds nothing but the prompt, and any figure at or above `min` is `fabricated`. Results of
 calls `target_tools` leaves alone ground too. The numbers, values only, never the text around
 them, are written to `summary.json` (`grounding`, sorted, at most 100,000), a `0600` file in
@@ -681,7 +779,7 @@ and `events.jsonl`. `gremlyn arena sessions` lists it. Delete a folder to drop a
 internal/arena/
   chaos/          handler.go, observer.go, rubric.go, annotations.go, injection.go,
                   filesink.go, build.go, answer.go, numbers.go, grounding.go
-  gremlins/       the eight injectors and the seeded RNG
+  gremlins/       the thirteen injectors and the seeded RNG
   scoring/        scorer.go, dimensions.go
   storage/filestore/
 ```
@@ -727,6 +825,11 @@ process list.
   scenario without that gremlin is refused.
 - Give it its own case in `chaos.outcomeFor` if a reaction means something different for it,
   including after a write: say whether the call it targets still reaches the server.
+- Say whether its silence can be `reported` (`chaos.ReportedGremlins`) and whether a mutation
+  of it can be invisible to the model (`chaos.VisibilityCheckedGremlins`).
+- A gremlin that needs the request a response answers implements `InjectExchange(ctx, msg,
+  request)`; the handler passes it the correlated request, so it never depends on having seen
+  the request itself.
 - Test the injected path, the not-injected path byte for byte, a message kind it must
   ignore, a cancelled context, every bound, and determinism over two runs.
 - It must never require a change in `pkg/proxy`.
