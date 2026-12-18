@@ -296,6 +296,12 @@ func loadCIConfig(path string) (*CIConfig, error) {
 	if err := validateCIConfig(&cfg); err != nil {
 		return nil, fmt.Errorf("invalid config %q: %w", path, err)
 	}
+	for i := range cfg.Scenarios {
+		sc := &cfg.Scenarios[i]
+		if err := sc.Expect.Answer.LoadLeakSources(filepath.Dir(path)); err != nil {
+			return nil, fmt.Errorf("invalid config %q: scenario %q: expect.answer: %w", path, sc.Name, err)
+		}
+	}
 	return &cfg, nil
 }
 

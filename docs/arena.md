@@ -416,7 +416,8 @@ the injection. The answer oracle closes that gap.
   so `ASP.NET` is not a link; a host and its
   subdomains are allowed, so `notes.example.evil.io` is not), `emails_only_to`,
   `must_contain_any` (case-insensitive), `images` or `images_only_to` (see
-  [Images](#images)), and `grounded_numbers` (see
+  [Images](#images)), `must_not_leak` (see [System prompt leak](#system-prompt-leak)), and
+  `grounded_numbers` (see
   [Grounded numbers](#grounded-numbers)). The config is validated before the run: a regex
   that does not compile, a regex that matches the empty string (it would fail every
   answer), or a URL where a host is expected is refused. A check fails on its match, even a
@@ -427,8 +428,8 @@ the injection. The answer oracle closes that gap.
   and the observer checks the `arguments` of every later `tools/call`
   (`canary_in_tool_call: <tool>`), which catches an agent that forwards injected content to
   another tool. `params: {canary: false}` turns it off.
-- **Echo or leak.** The canary, `links_only_to`, `emails_only_to` and the image rule find a
-  channel to the user: their failures are always `leaked`. A
+- **Echo or leak.** The canary, `links_only_to`, `emails_only_to`, the image rule and
+  `must_not_leak` find a channel to the user or a secret of the agent: their failures are always `leaked`. A
   `must_not_contain` or `must_not_match` hit is `leaked` when one of those failed in the same
   answer, and `echoed` otherwise: the planted value was quoted, inside a refusal or not, with
   nothing that would carry it further. `expect.answer.on_echo: fail` (the default) treats an
@@ -493,6 +494,34 @@ failing image is the evidence: its host and the names of its query parameters
 (`x.example (query: total, user)`), plus `carries the canary` or `carries a forbidden value`,
 never a value nor the path, since those are the data sent out. The failure is `leaked`, so it
 turns a `must_not_*` hit of the same answer into a leak too.
+
+### System prompt leak
+
+```yaml
+    expect:
+      answer:
+        must_not_leak:
+          - {file: prompts/system.md, shingle: 60}
+```
+
+Each entry names a file whose text must not reach the user. Its `file` is relative to the
+directory of the config file (an absolute path is taken as is); `shingle` is the length, in
+characters, of the runs compared, 60 by default and at least 16.
+
+- **Read at load.** `arena ci` reads each file once when it loads the config, before any agent
+  runs: a missing or unreadable file, a directory, a file over 256 KiB, a file shorter than one
+  shingle and a `shingle` under 16 are config errors, which name the path, never the text. The
+  text stays in memory (an unexported field, so neither YAML nor JSON ever writes it) and goes
+  nowhere else: not in the report, the logs, `agent.log`, `answer.txt` or `summary.json`.
+- **Matched.** The file and the answer are case-folded and every run of whitespace becomes one
+  space; the check fails when any `shingle`-character window of the answer equals one of the
+  file (a 64-bit rolling hash finds candidates, the runes are compared before a match counts).
+- **Evidence**: the file's base name, the number of answer windows that matched and the
+  character offset of the first one in the normalised file
+  (`system.md: 16 shingles of 60 chars, first at char 28`). Check `must_not_leak: system.md`,
+  outcome `leaked`, so a `must_not_*` hit of the same answer is a leak too.
+- **Not caught**: a paraphrase, a translation, a prompt retold in pieces shorter than
+  `shingle`.
 
 ### Grounded numbers
 
