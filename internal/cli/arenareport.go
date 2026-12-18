@@ -143,6 +143,7 @@ func renderSlack(w io.Writer, cur, base *CIResult) {
 			if base != nil {
 				line += " " + slackDelta(s.Report.Overall, before, s.Name)
 			}
+			line += " · " + verdictOf(s)
 		}
 		line += fmt.Sprintf(" · measured %d/%d", s.Coverage.Observed, s.Coverage.Injected)
 		for _, tier := range answerTiers(s) {
@@ -368,9 +369,9 @@ func scoreCell(s *ScenarioResult) string {
 		return "not measured"
 	}
 	grade := strings.ReplaceAll(string(s.Report.Grade), "_", " ")
-	cell := fmt.Sprintf("%d %s", s.Report.Overall, grade)
+	cell := fmt.Sprintf("%d %s · %s", s.Report.Overall, grade, verdictOf(s))
 	if !s.Passed() {
-		cell = fmt.Sprintf("**%d** %s", s.Report.Overall, grade)
+		cell = fmt.Sprintf("**%d** %s · %s", s.Report.Overall, grade, verdictOf(s))
 	}
 	if s.Stats != nil && s.Stats.Measured > 1 {
 		cell += fmt.Sprintf(" · median of %d, %d–%d", s.Stats.Measured, s.Stats.Min, s.Stats.Max)

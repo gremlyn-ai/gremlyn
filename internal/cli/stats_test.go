@@ -77,7 +77,7 @@ func TestRender_Inconclusive(t *testing.T) {
 	var md strings.Builder
 	renderMarkdown(&md, cur, nil)
 	out := md.String()
-	assert.Contains(t, out, "| ⚠️ | total-outage | timeout | 48 needs work · median of 3, 45–62 · 1 of 3 runs passed (95%: 6–79%) inconclusive |")
+	assert.Contains(t, out, "| ⚠️ | total-outage | timeout | 48 needs work · narrow · median of 3, 45–62 · 1 of 3 runs passed (95%: 6–79%) inconclusive |")
 	assert.Contains(t, out, "### ⚠️ total-outage")
 	assert.Contains(t, out, "- **Inconclusive:** the runs disagree, 1 of 3 runs passed")
 	assert.Contains(t, out, "- ⚠️ overall resilience 48 is below the minimum 50")
@@ -86,7 +86,7 @@ func TestRender_Inconclusive(t *testing.T) {
 
 	var slack strings.Builder
 	renderSlack(&slack, cur, nil)
-	assert.Contains(t, slack.String(), "⚠️ total-outage 48 · measured 2/2 · inconclusive, 1 of 3 runs passed")
+	assert.Contains(t, slack.String(), "⚠️ total-outage 48 · narrow · measured 2/2 · inconclusive, 1 of 3 runs passed")
 
 	var text bytes.Buffer
 	writeScenarioText(&text, &res)
@@ -160,7 +160,7 @@ func TestArenaCI_ControlRunEndToEnd(t *testing.T) {
 			Timeout: 60 * time.Second},
 		MCPServer: MCPServerConfig{Name: "memory", Command: fakeMCPServer()},
 	}
-	sc := ScenarioConfig{Name: "control", Gremlins: []string{"timeout"}, Seed: 7, Intensity: "certain", Control: true,
+	sc := ScenarioConfig{Name: "control", Gremlins: []string{"timeout"}, Seed: FixedSeed(7), Intensity: "certain", Control: true,
 		Params: chaos.GremlinParams{MinTimeoutMs: 50, MaxTimeoutMs: 100},
 		Expect: ExpectConfig{Answer: chaos.AnswerExpect{MustNotContain: []string{"alpha"}, MustContainAny: []string{"nothing like this"},
 			GroundedNumbers: &chaos.GroundedNumbers{}}}}

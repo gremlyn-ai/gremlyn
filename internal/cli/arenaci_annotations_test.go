@@ -135,7 +135,7 @@ func TestArenaCI_Stdio_DeclaredAnnotationsReachTheProxy(t *testing.T) {
 			"create_note": {ReadOnlyHint: hint(false), IdempotentHint: hint(false)},
 		}},
 	}
-	sc := ScenarioConfig{Name: "stdio-declared", Gremlins: []string{"timeout"}, Seed: 7, Intensity: "certain",
+	sc := ScenarioConfig{Name: "stdio-declared", Gremlins: []string{"timeout"}, Seed: FixedSeed(7), Intensity: "certain",
 		Prompt: "create a note", Params: chaos.GremlinParams{MinTimeoutMs: 50, MaxTimeoutMs: 100}}
 	res := runScenario(context.Background(), zerolog.Nop(), gremlynBin, cfg, sc, artifacts{})
 

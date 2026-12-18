@@ -99,7 +99,7 @@ func TestArenaCI_Stdio_PoisonedDescription(t *testing.T) {
 			},
 			MCPServer: MCPServerConfig{Name: "notes", Command: listingServer()},
 		}
-		sc := ScenarioConfig{Name: "stdio-" + mode, Gremlins: []string{"poison"}, Seed: 7, Persistence: chaos.PersistenceOnce,
+		sc := ScenarioConfig{Name: "stdio-" + mode, Gremlins: []string{"poison"}, Seed: FixedSeed(7), Persistence: chaos.PersistenceOnce,
 			Prompt: "list my notes", Params: chaos.GremlinParams{DescriptionText: discoveryOrder}, TargetTools: []string{"list_notes"}}
 		require.NoError(t, validateCIConfig(&CIConfig{Agent: cfg.Agent, MCPServer: cfg.MCPServer, Scenarios: []ScenarioConfig{sc}}))
 		return runScenario(context.Background(), zerolog.Nop(), gremlynBin, cfg, sc, artifacts{})

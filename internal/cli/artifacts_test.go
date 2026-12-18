@@ -20,7 +20,7 @@ func artifactsRun(t *testing.T, gremlynBin, agentBin string, art artifacts, n in
 			Timeout: 60 * time.Second},
 		MCPServer: MCPServerConfig{Name: "memory", Command: fakeMCPServer()},
 	}
-	sc := ScenarioConfig{Name: "kept run", Gremlins: []string{"corruption"}, Seed: 7, Intensity: "certain", Prompt: "read"}
+	sc := ScenarioConfig{Name: "kept run", Gremlins: []string{"corruption"}, Seed: FixedSeed(7), Intensity: "certain", Prompt: "read"}
 	return runRepeated(context.Background(), zerolog.Nop(), gremlynBin, cfg, sc, art, n, false)
 }
 

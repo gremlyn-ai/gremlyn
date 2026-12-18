@@ -72,7 +72,7 @@ func replayCommand(s chaos.SessionSummary) (string, error) {
 	if s.Burst != 0 {
 		parts = append(parts, fmt.Sprintf("--chaos-burst %d", s.Burst))
 	}
-	if s.Params != (chaos.GremlinParams{}) {
+	if !s.Params.IsZero() {
 		encoded, err := json.Marshal(s.Params)
 		if err != nil {
 			return "", fmt.Errorf("encoding params: %w", err)

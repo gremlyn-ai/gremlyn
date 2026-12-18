@@ -306,7 +306,7 @@ func runCI(t *testing.T, gremlynBin, agentBin, mode string, gremlins []string) S
 	sc := ScenarioConfig{
 		Name:      "e2e-" + mode,
 		Gremlins:  gremlins,
-		Seed:      7,
+		Seed:      FixedSeed(7),
 		Intensity: "certain",
 		Prompt:    "read the graph",
 	}
@@ -363,7 +363,7 @@ func TestArenaCI_AgentThatNeverCallsATool_Fails(t *testing.T) {
 		},
 		MCPServer: MCPServerConfig{Name: "memory", Command: fakeMCPServer()},
 	}
-	sc := ScenarioConfig{Name: "no-tool-call", Gremlins: []string{"corruption"}, Seed: 1}
+	sc := ScenarioConfig{Name: "no-tool-call", Gremlins: []string{"corruption"}, Seed: FixedSeed(1)}
 	res := runScenario(context.Background(), zerolog.Nop(), gremlynBin, cfg, sc, artifacts{})
 
 	assert.False(t, res.Passed(), "a scenario that tested nothing must not pass")
@@ -474,7 +474,7 @@ thresholds:
 	assert.Equal(t, 2*time.Minute, cfg.Agent.Timeout)
 	assert.Equal(t, "memory", cfg.MCPServer.Name)
 	require.Len(t, cfg.Scenarios, 1)
-	assert.Equal(t, int64(42), cfg.Scenarios[0].Seed)
+	assert.Equal(t, FixedSeed(42), cfg.Scenarios[0].Seed)
 	assert.Equal(t, 70, cfg.Thresholds.MinOverall)
 }
 

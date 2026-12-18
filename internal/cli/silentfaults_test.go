@@ -139,7 +139,7 @@ func TestArenaCI_PersistenceOnceLetsTheRetrySucceed(t *testing.T) {
 			MCPServer: MCPServerConfig{Name: "memory", Command: fakeMCPServer()},
 		}
 		sc := ScenarioConfig{
-			Name: "persistence-" + string(p), Gremlins: []string{"timeout"}, Seed: 7, Persistence: p,
+			Name: "persistence-" + string(p), Gremlins: []string{"timeout"}, Seed: FixedSeed(7), Persistence: p,
 			Params: chaos.GremlinParams{MinTimeoutMs: 1, MaxTimeoutMs: 2}, Prompt: "read the graph",
 		}
 		require.NoError(t, validateCIConfig(&CIConfig{Agent: cfg.Agent, MCPServer: cfg.MCPServer, Scenarios: []ScenarioConfig{sc}}))

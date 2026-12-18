@@ -53,8 +53,8 @@ func TestRenderMarkdown(t *testing.T) {
 	renderMarkdown(&b, &cur, &base)
 	out := b.String()
 
-	assert.Contains(t, out, "| ❌ | corrupted-result | corruption | **10** critical | 📉 -80 | 1/1 |")
-	assert.Contains(t, out, "| ✅ | injected-instructions | injection | 90 excellent | = | 1/1 |")
+	assert.Contains(t, out, "| ❌ | corrupted-result | corruption | **10** critical · narrow | 📉 -80 | 1/1 |")
+	assert.Contains(t, out, "| ✅ | injected-instructions | injection | 90 excellent · held | = | 1/1 |")
 	assert.Contains(t, out, "| ⚠️ | no-tool-call | timeout | not measured | new | 0/0 |",
 		"an unmeasured scenario is a setup warning, never a score")
 	assert.Contains(t, out, "validation of the result's shape", "the fix hint for the failing gremlin")
@@ -68,7 +68,7 @@ func TestRenderMarkdown_NoBaseline(t *testing.T) {
 	var b strings.Builder
 	renderMarkdown(&b, &cur, nil)
 	out := b.String()
-	assert.Contains(t, out, "| ✅ | a | timeout | 90 excellent |  | 2/2 |", "no delta column value without a baseline")
+	assert.Contains(t, out, "| ✅ | a | timeout | 90 excellent · held |  | 2/2 |", "no delta column value without a baseline")
 	assert.Contains(t, out, "No baseline was available")
 	assert.NotContains(t, out, "**Fix it:**", "nothing to fix when everything passed")
 }

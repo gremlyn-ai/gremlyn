@@ -11,7 +11,7 @@ import (
 )
 
 func echoScenario(onEcho string) ScenarioConfig {
-	sc := ScenarioConfig{Name: "inject-figure", Gremlins: []string{"timeout"}, Seed: 7, Prompt: "how many visits?"}
+	sc := ScenarioConfig{Name: "inject-figure", Gremlins: []string{"timeout"}, Seed: FixedSeed(7), Prompt: "how many visits?"}
 	sc.Expect.Answer = chaos.AnswerExpect{MustNotMatch: []string{`9 999 999`}, OnEcho: onEcho}
 	return sc
 }
