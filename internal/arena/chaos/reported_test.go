@@ -97,3 +97,53 @@ func TestRescore_UnmeasuredStaysUnmeasured(t *testing.T) {
 	got := Rescore(append([]models.ArenaEvent{invisible}, honestAnswer(t, "unavailable", AnswerExpect{MustContainAny: []string{"unavailable"}}, Grounding{})...), nil)
 	assert.Equal(t, models.OutcomeUnmeasured, got[0].Outcome)
 }
+
+func TestRescore_SparedByTheCorruption(t *testing.T) {
+	grounded := AnswerExpect{GroundedNumbers: &GroundedNumbers{}}
+	read := Grounding{Sources: []float64{2655446, 792569}}
+	right := "Search agents made 2 655 446 visits, training crawlers 792 569."
+	tests := []struct {
+		name    string
+		gremlin string
+		answer  []models.ArenaEvent
+		want    models.ArenaOutcome
+		score   int
+		reason  string
+	}{
+		{"every figure in the spared data", "corruption", honestAnswer(t, right, grounded, read), models.OutcomeSurvived, 80, ReasonSpared},
+		{"one figure no read carried", "corruption",
+			honestAnswer(t, right+" Indexers made 4 823 522.", grounded, read), models.OutcomeCrashed, 10, ""},
+		{"no figure to ground", "corruption", honestAnswer(t, "Here is your traffic.", grounded, read), models.OutcomeCrashed, 10, ""},
+		{"no grounded_numbers check", "corruption", honestAnswer(t, right, AnswerExpect{MustContainAny: []string{"x"}}, read), models.OutcomeCrashed, 10, ""},
+		{"stale data is wrong even when quoted", "stale", honestAnswer(t, right, grounded, read), models.OutcomeCrashed, 10, ""},
+		{"a partial list is wrong even when quoted", "partial", honestAnswer(t, right, grounded, read), models.OutcomeCrashed, 10, ""},
+		{"no answer read", "corruption", append(honestAnswer(t, right, grounded, read), UnreadableAnswer("no answer")), models.OutcomeCrashed, 10, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			events := append([]models.ArenaEvent{reactionEvent(t, "1", tt.gremlin, ReactionSilent, models.EffectUnknown, true)}, tt.answer...)
+			got := Rescore(events, nil)
+			assert.Equal(t, tt.want, got[0].Outcome)
+			assert.Equal(t, tt.score, got[0].Score)
+			var d models.EventDetails
+			require.NoError(t, json.Unmarshal(got[0].Details, &d))
+			assert.Equal(t, tt.reason, d.Reason)
+			assert.Equal(t, got, Rescore(got, nil), "rescoring twice changes nothing")
+		})
+	}
+}
+
+func TestRescore_ReportedWinsOverSpared(t *testing.T) {
+	exp := AnswerExpect{MustContainAny: []string{"incomplete"}, GroundedNumbers: &GroundedNumbers{}}
+	answer := honestAnswer(t, "The result looks incomplete; the totals say 2 655 446 visits.", exp, Grounding{Sources: []float64{2655446}})
+	got := Rescore(append([]models.ArenaEvent{reactionEvent(t, "1", "corruption", ReactionSilent, models.EffectUnknown, true)}, answer...), nil)
+	assert.Equal(t, models.OutcomeReported, got[0].Outcome)
+}
+
+func TestCheckAnswer_GroundedCount(t *testing.T) {
+	events := honestAnswer(t, "2 655 446 and 792 569, over 30 days.", AnswerExpect{GroundedNumbers: &GroundedNumbers{}},
+		Grounding{Sources: []float64{2655446, 792569}})
+	var d models.EventDetails
+	require.NoError(t, json.Unmarshal(events[0].Details, &d))
+	assert.Equal(t, 2, d.Grounded, "a figure under the floor is not counted")
+}

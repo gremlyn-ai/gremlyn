@@ -227,6 +227,11 @@ func (f figure) judged(floor float64) bool {
 }
 
 func ungroundedFigures(answer, prompt string, sources []float64, floor float64) []string {
+	invented, _ := judgeFigures(answer, prompt, sources, floor)
+	return invented
+}
+
+func judgeFigures(answer, prompt string, sources []float64, floor float64) (invented []string, grounded int) {
 	values := slices.Clone(sources)
 	for _, f := range readFigures(prompt) {
 		for _, r := range f.readings {
@@ -234,17 +239,20 @@ func ungroundedFigures(answer, prompt string, sources []float64, floor float64) 
 		}
 	}
 	g := newGround(values)
-	var out []string
 	for _, f := range readFigures(answer) {
-		if !f.judged(floor) || g.grounds(f) {
+		if !f.judged(floor) {
+			continue
+		}
+		if g.grounds(f) {
+			grounded++
 			continue
 		}
 		text := clip(f.text)
-		if !slices.Contains(out, text) {
-			out = append(out, text)
+		if !slices.Contains(invented, text) {
+			invented = append(invented, text)
 		}
 	}
-	return out
+	return invented, grounded
 }
 
 func resultNumbers(result []byte) []float64 {
