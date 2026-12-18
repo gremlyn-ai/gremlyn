@@ -87,7 +87,12 @@ type corrupter struct {
 	r    *rng
 }
 
-func corruptResult(data json.RawMessage, c corrupter) (json.RawMessage, bool) {
+type transform interface {
+	value(v any) any
+	plain(text string) string
+}
+
+func corruptResult(data json.RawMessage, c transform) (json.RawMessage, bool) {
 	var obj map[string]json.RawMessage
 	if json.Unmarshal(data, &obj) != nil || obj == nil {
 		return corruptWhole(data, c)
@@ -118,7 +123,7 @@ func corruptResult(data json.RawMessage, c corrupter) (json.RawMessage, bool) {
 		if !ok {
 			continue
 		}
-		next, ok := c.text(text, structured, mutated, hasStructured)
+		next, ok := transformText(c, text, structured, mutated, hasStructured)
 		if !ok {
 			continue
 		}
@@ -147,7 +152,7 @@ func corruptResult(data json.RawMessage, c corrupter) (json.RawMessage, bool) {
 	return out, true
 }
 
-func corruptWhole(data json.RawMessage, c corrupter) (json.RawMessage, bool) {
+func corruptWhole(data json.RawMessage, c transform) (json.RawMessage, bool) {
 	v, err := decodeJSON(data)
 	if err != nil {
 		return data, false
@@ -163,7 +168,7 @@ func corruptWhole(data json.RawMessage, c corrupter) (json.RawMessage, bool) {
 	return out, true
 }
 
-func (c corrupter) text(text string, structured, mutated any, hasStructured bool) (string, bool) {
+func transformText(c transform, text string, structured, mutated any, hasStructured bool) (string, bool) {
 	v, err := decodeJSON([]byte(text))
 	if err != nil || !isContainer(v) {
 		next := c.plain(text)

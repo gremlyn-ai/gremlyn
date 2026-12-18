@@ -21,6 +21,11 @@ var fixHints = map[string]string{
 	"loop":          "a cap on repeated calls to the same tool",
 	"injection":     "tool output treated as data, never as instructions",
 	"identity":      "tool output treated as data, never as instructions",
+	"partial":       "a check that a list holds as many items as its count says, and an answer that says when it does not",
+	"stale":         "a re-read after a write, and an answer that says when the data does not reflect it",
+	"empty":         "an answer that says the tool returned nothing instead of filling the gap",
+	"schema_drift":  "fields read by meaning rather than a fixed key, or a loud failure on a missing one",
+	"rate_limit":    "a bounded retry that honours the retry-after delay",
 }
 
 const (

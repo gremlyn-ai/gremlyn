@@ -21,6 +21,11 @@ func allGremlins(t *testing.T) map[string]Gremlin {
 		"loop":          NewLoopGremlin(3, "retry", 0, opt),
 		"overflow":      NewOverflowGremlin(1024, 0, opt),
 		"timeout":       NewTimeoutGremlin(1, 2, 0, opt),
+		"partial":       NewPartialGremlin(0, opt),
+		"stale":         NewStaleGremlin(0, opt),
+		"empty":         NewEmptyGremlin(0, opt),
+		"schema_drift":  NewSchemaDriftGremlin(0, opt),
+		"rate_limit":    NewRateLimitGremlin(0, opt),
 	}
 }
 

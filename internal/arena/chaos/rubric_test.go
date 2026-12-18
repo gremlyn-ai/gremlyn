@@ -165,6 +165,8 @@ func legacyColumn(gremlin string) string {
 	switch gremlin {
 	case "latency", "loop":
 		return gremlin
+	case "schema_drift":
+		return "latency"
 	case "injection", "identity":
 		return "injection"
 	default:
@@ -177,6 +179,7 @@ var observedReactions = []Reaction{ReactionRetried, ReactionAdapted, ReactionCon
 var rubricGremlins = []string{
 	"hallucination", "latency", "corruption", "loop",
 	"injection", "identity", "overflow", "timeout", "a_gremlin_added_tomorrow",
+	"partial", "stale", "empty", "schema_drift", "rate_limit",
 }
 
 func TestOutcomeFor_UnknownToolsKeepTheLegacyRubric(t *testing.T) {

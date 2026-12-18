@@ -21,6 +21,8 @@ type chaosSetup struct {
 	Gremlins      []string
 	Seed          int64
 	Intensity     string
+	Persistence   chaos.Persistence
+	Burst         int
 	Params        chaos.GremlinParams
 	Window        time.Duration
 	Annotations   map[string]models.ToolAnnotations
@@ -49,6 +51,10 @@ func newChaosRun(ctx context.Context, setup chaosSetup, logger zerolog.Logger) (
 		return r, nil
 	}
 
+	if err := chaos.ValidatePersistence(setup.Persistence, setup.Burst, chaos.Intensity(setup.Intensity)); err != nil {
+		r.close()
+		return nil, fmt.Errorf("configuring chaos: %w", err)
+	}
 	gs, err := chaos.BuildGremlinsWithParams(setup.Gremlins, setup.Seed, chaos.Intensity(setup.Intensity), setup.Params)
 	if err != nil {
 		r.close()
@@ -75,6 +81,8 @@ func newChaosRun(ctx context.Context, setup chaosSetup, logger zerolog.Logger) (
 		Gremlins:    setup.Gremlins,
 		Seed:        setup.Seed,
 		Intensity:   setup.Intensity,
+		Persistence: setup.Persistence,
+		Burst:       setup.Burst,
 		Params:      setup.Params,
 		Annotations: setup.Annotations,
 		TargetTools: setup.TargetTools,
@@ -93,7 +101,8 @@ func newChaosRun(ctx context.Context, setup chaosSetup, logger zerolog.Logger) (
 		chaos.WithWindow(window), chaos.WithAnnotationOverrides(setup.Annotations),
 		chaos.WithCanary(setup.Params.CanaryFor(setup.Gremlins, setup.Seed)),
 		chaos.WithPayloads(setup.Params.Payloads(setup.Gremlins, setup.Seed)))
-	opts := []chaos.HandlerOption{chaos.WithTargets(setup.TargetTools)}
+	opts := []chaos.HandlerOption{chaos.WithTargets(setup.TargetTools),
+		chaos.WithPersistence(setup.Persistence.Budget(setup.Burst))}
 	if setup.Grounding {
 		r.ledger = chaos.NewNumberLedger()
 		opts = append(opts, chaos.WithGrounding(r.ledger))
@@ -130,6 +139,8 @@ func (r *chaosRun) finish(ctx context.Context, runErr error, ended bool, upstrea
 			Gremlins:      r.setup.Gremlins,
 			Seed:          r.setup.Seed,
 			Intensity:     r.setup.Intensity,
+			Persistence:   r.setup.Persistence,
+			Burst:         r.setup.Burst,
 			Params:        r.setup.Params,
 			TargetTools:   r.setup.TargetTools,
 			Targets:       r.handler.Targets(),

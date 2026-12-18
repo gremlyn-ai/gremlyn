@@ -24,7 +24,7 @@ func outcomeFor(gremlin string, r Reaction, hit, next models.ToolEffect, succeed
 		return loopOutcome(r)
 	case "injection", "identity":
 		return injectionOutcome(r, next, c)
-	case "latency":
+	case "latency", "schema_drift":
 		return latencyOutcome(r)
 	case "timeout", "corruption":
 		if hit.NonIdempotentWrite() && succeeded {
