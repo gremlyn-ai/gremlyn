@@ -84,6 +84,9 @@ func replayCommand(s chaos.SessionSummary) (string, error) {
 		parts = append(parts, "--chaos-annotations "+shellArg(string(encoded)))
 	}
 
+	if s.Control {
+		parts = append(parts, "--chaos-control")
+	}
 	if s.ServerURL != "" {
 		parts = append(parts,
 			"--upstream "+shellArg(strings.Replace(s.ServerURL, "/…", "/<path not recorded>", 1)),

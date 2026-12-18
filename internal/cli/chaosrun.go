@@ -28,6 +28,7 @@ type chaosSetup struct {
 	Annotations   map[string]models.ToolAnnotations
 	TargetTools   []string
 	Grounding     bool
+	Control       bool
 	EventsPath    string
 	SummaryPath   string
 	ServerCommand []string
@@ -103,6 +104,9 @@ func newChaosRun(ctx context.Context, setup chaosSetup, logger zerolog.Logger) (
 		r.ledger = chaos.NewNumberLedger()
 		opts = append(opts, chaos.WithGrounding(r.ledger))
 	}
+	if setup.Control {
+		opts = append(opts, chaos.WithControl())
+	}
 	r.handler = chaos.NewGremlinHandler(gs, r.observer, logger, opts...)
 	r.pipeline.RegisterHandler(r.handler)
 	r.pipeline.RegisterHandler(r.observer)
@@ -144,6 +148,7 @@ func (r *chaosRun) finish(ctx context.Context, runErr error, ended bool, upstrea
 			Upstream:      upstream,
 			Tools:         tools,
 			Grounding:     r.ledger.Values(),
+			Control:       r.setup.Control,
 		}
 		if err := chaos.WriteSummary(r.setup.SummaryPath, summary); err != nil {
 			r.logger.Warn().Err(err).Msg("writing chaos summary")

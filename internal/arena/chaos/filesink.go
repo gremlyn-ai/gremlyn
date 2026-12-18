@@ -65,6 +65,7 @@ type SessionSummary struct {
 	Upstream      UpstreamStats      `json:"upstream,omitzero"`
 	Tools         models.ToolCatalog `json:"tools,omitempty"`
 	Grounding     []float64          `json:"grounding,omitempty"`
+	Control       bool               `json:"control,omitempty"`
 }
 
 type UpstreamStats struct {

@@ -32,14 +32,21 @@ func TestAggregateRuns_MedianDecides(t *testing.T) {
 	th := ThresholdConfig{MinOverall: 50}
 	res := aggregateRuns([]ScenarioResult{run(55), run(62), run(48, "overall resilience 48 is below the minimum 50")}, th, false)
 	assert.Equal(t, 55, res.Report.Overall, "the scenario reports its median run")
-	assert.Equal(t, RunStats{Median: 55, Min: 48, Max: 62, Spread: 14, Measured: 3}, *res.Stats)
+	assert.Equal(t, RunStats{Median: 55, Min: 48, Max: 62, Spread: 14, Measured: 3,
+		Passes: 2, PassRate: 0.667, PassInterval: [2]float64{0.208, 0.939}}, *res.Stats)
 	require.Len(t, res.Runs, 3)
 	assert.Equal(t, []int{55, 62, 48}, []int{res.Runs[0].Overall, res.Runs[1].Overall, res.Runs[2].Overall})
 	assert.True(t, res.Passed(), "a threshold applies to the median, not to the worst run: %v", res.Failures)
 
 	low := aggregateRuns([]ScenarioResult{run(45, "below"), run(62), run(48, "below")}, th, false)
 	assert.Equal(t, 48, low.Report.Overall)
-	assert.False(t, low.Passed())
+	assert.True(t, low.Inconclusive, "one run passed, two failed: the runs disagree")
+	assert.True(t, low.Passed(), "an inconclusive verdict is not red without --strict-stability")
+	assert.Equal(t, []string{"below"}, low.Warnings, "the median's failures become warnings")
+
+	bad := aggregateRuns([]ScenarioResult{run(45, "below"), run(40, "below"), run(48, "below")}, th, false)
+	assert.False(t, bad.Inconclusive)
+	assert.False(t, bad.Passed(), "every run failed: a failure, not a doubt")
 }
 
 func TestAggregateRuns_EvenCountTakesTheLowerMiddleRun(t *testing.T) {
@@ -75,7 +82,10 @@ func TestAggregateRuns_Stability(t *testing.T) {
 func TestAggregateRuns_UnmeasuredRunsStayOutOfTheStats(t *testing.T) {
 	empty := scenario("s", nil, 0, false, 0, "no gremlin was ever crossed")
 	res := aggregateRuns([]ScenarioResult{run(60), empty, run(70)}, ThresholdConfig{}, false)
-	assert.Equal(t, RunStats{Median: 60, Min: 60, Max: 70, Spread: 10, Measured: 2}, *res.Stats)
+	assert.Equal(t, RunStats{Median: 60, Min: 60, Max: 70, Spread: 10, Measured: 2,
+		Passes: 2, PassRate: 0.667, PassInterval: [2]float64{0.208, 0.939}}, *res.Stats)
+	assert.True(t, res.Inconclusive)
+	assert.False(t, res.Passed(), "a run that measured nothing still fails the scenario")
 	assert.Contains(t, strings.Join(res.Failures, "\n"), "run 2: no gremlin was ever crossed",
 		"a run that measured nothing is reported, not hidden")
 }
