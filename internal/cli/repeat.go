@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"math"
 	"sort"
 
 	"github.com/gremlyn-ai/gremlyn/internal/arena/chaos"
@@ -23,12 +24,33 @@ type RunResult struct {
 }
 
 type RunStats struct {
-	Median   int `json:"median"`
-	Min      int `json:"min"`
-	Max      int `json:"max"`
-	Spread   int `json:"spread"`
-	Measured int `json:"measured"`
+	Median       int        `json:"median"`
+	Min          int        `json:"min"`
+	Max          int        `json:"max"`
+	Spread       int        `json:"spread"`
+	Measured     int        `json:"measured"`
+	Passes       int        `json:"passes"`
+	PassRate     float64    `json:"pass_rate"`
+	PassInterval [2]float64 `json:"pass_interval"`
+	PassAll      bool       `json:"pass_all"`
 }
+
+const wilsonZ = 1.959963984540054
+
+func wilson(passes, n int) [2]float64 {
+	if n == 0 {
+		return [2]float64{0, 1}
+	}
+	p := float64(passes) / float64(n)
+	z2 := wilsonZ * wilsonZ
+	nf := float64(n)
+	den := 1 + z2/nf
+	center := (p + z2/(2*nf)) / den
+	half := wilsonZ * math.Sqrt(p*(1-p)/nf+z2/(4*nf*nf)) / den
+	return [2]float64{round3(max(0, center-half)), round3(min(1, center+half))}
+}
+
+func round3(x float64) float64 { return math.Round(x*1000) / 1000 }
 
 func repeatsFor(sc ScenarioConfig, flag int) int {
 	switch {
@@ -45,6 +67,9 @@ func costLine(scs []ScenarioConfig, flag int) string {
 	launches := 0
 	for i := range scs {
 		launches += repeatsFor(scs[i], flag)
+		if scs[i].Control {
+			launches++
+		}
 	}
 	head := plural(len(scs), "scenario", "scenarios")
 	if flag > 1 {
@@ -74,9 +99,27 @@ func aggregateRuns(runs []ScenarioResult, th ThresholdConfig, strictStability bo
 		stats.Spread = stats.Max - stats.Min
 	}
 
+	answerFailed := false
+	for i := range runs {
+		if runs[i].Passed() {
+			stats.Passes++
+		}
+		answerFailed = answerFailed || len(runs[i].answerFailures) > 0
+	}
+	stats.PassRate = round3(float64(stats.Passes) / float64(len(runs)))
+	stats.PassInterval = wilson(stats.Passes, len(runs))
+	stats.PassAll = stats.Passes == len(runs)
+
 	res := runs[pick]
 	res.Failures = append([]string(nil), runs[pick].Failures...)
 	res.Stats = &stats
+	if stats.Passes > 0 && !stats.PassAll && !answerFailed {
+		res.Inconclusive = true
+		if !strictStability {
+			res.Warnings = res.Failures
+			res.Failures = nil
+		}
+	}
 	res.Runs = make([]RunResult, len(runs))
 	for i := range runs {
 		r := &runs[i]
@@ -97,6 +140,10 @@ func aggregateRuns(runs []ScenarioResult, th ThresholdConfig, strictStability bo
 		}
 	}
 
+	if res.Inconclusive && strictStability {
+		res.Failures = append(res.Failures, fmt.Sprintf("inconclusive: %s (pass rate 95%% interval %s), and --strict-stability is set",
+			passesLine(stats, len(runs)), intervalText(stats.PassInterval)))
+	}
 	if th.StabilitySpread > 0 && stats.Measured > 1 && stats.Spread > th.StabilitySpread {
 		res.Unstable = true
 		if strictStability {
@@ -106,4 +153,12 @@ func aggregateRuns(runs []ScenarioResult, th ThresholdConfig, strictStability bo
 		}
 	}
 	return res
+}
+
+func passesLine(st RunStats, runs int) string {
+	return fmt.Sprintf("%d of %d runs passed", st.Passes, runs)
+}
+
+func intervalText(iv [2]float64) string {
+	return fmt.Sprintf("%.0f–%.0f%%", 100*iv[0], 100*iv[1])
 }

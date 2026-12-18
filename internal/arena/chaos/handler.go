@@ -27,6 +27,7 @@ type GremlinHandler struct {
 	watched   map[string]struct{}
 	listed    map[string]struct{}
 	others    map[string]int
+	control   bool
 	complete  bool
 	mu        sync.Mutex
 	sink      InjectionSink
@@ -64,6 +65,10 @@ func WithClock(now func() time.Time) HandlerOption {
 
 func WithIDGenerator(newID func() string) HandlerOption {
 	return func(h *GremlinHandler) { h.newID = newID }
+}
+
+func WithControl() HandlerOption {
+	return func(h *GremlinHandler) { h.control = true }
 }
 
 func WithTargets(names []string) HandlerOption {
@@ -118,6 +123,9 @@ func (h *GremlinHandler) HandleMessage(ctx context.Context, msg *protocol.Messag
 	}
 
 	if isListing(msg, mctx) {
+		if h.control {
+			return &proxy.Decision{Action: proxy.DecisionSkip}, nil
+		}
 		return h.try(ctx, msg, mctx, true, -1), nil
 	}
 
@@ -150,6 +158,9 @@ func (h *GremlinHandler) inject(ctx context.Context, msg *protocol.Message, mctx
 				c.called++
 			}
 		})
+	}
+	if h.control {
+		return &proxy.Decision{Action: proxy.DecisionSkip}
 	}
 	return h.try(ctx, msg, mctx, false, target)
 }

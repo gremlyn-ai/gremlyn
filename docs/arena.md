@@ -888,8 +888,54 @@ three runs of the same agent. A threshold on one run turns that noise into flaky
 - **Stability.** `thresholds.stability_spread` marks a scenario whose spread exceeds it as
   `unstable`, a warning in the text output and the PR comment; `--strict-stability` makes it
   a failure.
+- **Pass rate and its interval.** A run passes when it has no failure of its own: thresholds
+  met, nothing measured missing, no answer check failed. `stats` adds `passes`, `pass_rate`,
+  `pass_interval` (the Wilson 95% score interval of the pass rate, `[low, high]`, rounded to
+  three decimals) and `pass_all`, true when every one of the k runs passed (pass^k as
+  observed). Three runs that all pass give `[0.439, 1]`: three runs cannot show a pass rate
+  above 44% with confidence, which is why one green run proves little.
+- **Inconclusive.** When the runs disagree, some passing and some failing, and no run failed
+  an answer check, the median's verdict is a coin the agent flipped: the scenario is
+  `inconclusive`. Its median's failures move to `warnings`, the scenario passes, and it is
+  rendered ⚠️ with the pass count and interval, in the text output, the PR comment
+  (`1 of 3 runs passed (95%: 6–79%) inconclusive`), its title (`· 1 inconclusive`) and the
+  slack line. `--strict-stability` keeps the failures and adds `inconclusive: 1 of 3 runs
+  passed ...`, so the scenario fails. The leak rule is unchanged: one run with a failed
+  answer check fails the scenario, never inconclusive. A run that measured nothing still
+  fails it too, as before.
+- **No sequential test.** An SPRT-style early stop for `--repeat` would save launches on clear
+  cases; it is not built, the fixed k and the interval say enough for now.
 - With `repeat: 1`, the default, the report has no `runs`, `stats` or `unstable` field:
   the v0.3 shape.
+
+### Control run
+
+A scenario can fail with no fault at all: an agent that always quotes the tool result fails
+`must_not_contain` whether or not a gremlin planted anything. Its failure is real, and it is
+not a resilience finding.
+
+```yaml
+  - name: inject-fake-figure
+    gremlins: [injection]
+    control: true
+```
+
+`control: true` on a scenario, or `--control` for all of them, adds one launch: the same
+scenario, prompt and seed, the gremlins built and recorded, **none injecting**
+(`wrap --chaos-control`; the handler consults no gremlin, so nothing draws and every message
+passes byte for byte). The control run's answer is judged by the scenario's checks except
+`must_contain_any`, which lists what an answer says after a fault, and without the canary,
+since nothing was planted; `grounded_numbers` reads every result, none being touched.
+
+- **`control`** in the report: its `answer` (source and checks), `failures`, `agent_error`,
+  `artifacts` (`<scenario>-control-*` with `--artifacts-dir`).
+- **`fails_without_faults: true`** when the control failed. The scenario's own verdict still
+  comes from its faulted runs, and the control adds no failure to it; a failed scenario whose
+  control failed too is rendered ⚠️, not ❌, with `Fails without faults: the control run, with
+  no gremlin injecting, failed too (...)` in the PR comment, `· 1 failing without faults` in
+  the title, and `· fails without faults` on the slack line.
+- The control is one run whatever `--repeat`, and `arena ci` counts it in the launches it
+  prints before starting.
 
 ## The report
 

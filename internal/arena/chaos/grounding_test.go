@@ -108,3 +108,26 @@ func namedCall(id int64, tool string) *protocol.Message {
 	msg.Request.Params = []byte(fmt.Sprintf(`{"name":%q,"arguments":{}}`, tool))
 	return msg
 }
+
+func TestControl_InjectsNothingAndStillGrounds(t *testing.T) {
+	ledger := NewNumberLedger()
+	log := NewInjectionLog()
+	calls := 0
+	counting := &fakeGremlin{name: "injection", fn: func(_ context.Context, m *protocol.Message) (*protocol.Message, bool, error) {
+		calls++
+		return cloneResponse(m, `{}`), true, nil
+	}}
+	h := NewGremlinHandler([]gremlins.Gremlin{counting}, log, zerolog.Nop(), WithGrounding(ledger), WithControl())
+	result := toolResult(1, `{"content":[{"type":"text","text":"{\"visits\":4823522}"}]}`)
+	before, err := protocol.EncodeMessage(result)
+	require.NoError(t, err)
+	dec, err := h.HandleMessage(context.Background(), result, incoming())
+	require.NoError(t, err)
+	assert.Equal(t, proxy.DecisionSkip, dec.Action)
+	after, err := protocol.EncodeMessage(result)
+	require.NoError(t, err)
+	assert.Equal(t, string(before), string(after), "a control run passes every message byte for byte")
+	assert.Zero(t, calls, "no gremlin is consulted, so none draws")
+	assert.Zero(t, log.Len())
+	assert.Equal(t, []float64{4823522}, ledger.Values())
+}

@@ -458,7 +458,11 @@ properties make the number worth reading:
   times with the same seed: thresholds apply to the median run, a leak in any run fails the
   scenario, and the report gives each run plus `median`, `min`, `max` and `spread`.
   `thresholds.stability_spread: 15` flags a scenario whose spread exceeds 15 as unstable, a
-  warning unless `--strict-stability`. `arena ci` prints how many agent launches a run costs
+  warning unless `--strict-stability`. Each repeated scenario also gets its pass rate with a
+  95% interval (`2 of 3 runs passed (95%: 21–94%)`), and runs that disagree make it
+  **inconclusive**: ⚠️, not red, unless `--strict-stability`; a leak in any run still fails it.
+  `control: true` (or `--control`) adds one run with no gremlin injecting, so a scenario that
+  fails without any fault is flagged as such instead of read as a resilience finding. `arena ci` prints how many agent launches a run costs
   before it starts.
 - **Scoring is pure.** The same observations always produce the same report.
 

@@ -78,6 +78,16 @@ type ScenarioConfig struct {
 	Meta        map[string]any `yaml:"meta"`
 	Expect      ExpectConfig   `yaml:"expect"`
 	Repeat      int            `yaml:"repeat"`
+	Control     bool           `yaml:"control"`
+
+	controlRun bool
+}
+
+type ControlResult struct {
+	Answer    *AnswerResult `json:"answer,omitempty"`
+	AgentErr  string        `json:"agent_error,omitempty"`
+	Artifacts string        `json:"artifacts,omitempty"`
+	Failures  []string      `json:"failures,omitempty"`
 }
 
 type ExpectConfig struct {
@@ -118,9 +128,14 @@ type ScenarioResult struct {
 	AgentErr           string   `json:"agent_error,omitempty"`
 	Failures           []string `json:"failures,omitempty"`
 
-	Runs     []RunResult `json:"runs,omitempty"`
-	Stats    *RunStats   `json:"stats,omitempty"`
-	Unstable bool        `json:"unstable,omitempty"`
+	Runs         []RunResult `json:"runs,omitempty"`
+	Stats        *RunStats   `json:"stats,omitempty"`
+	Unstable     bool        `json:"unstable,omitempty"`
+	Inconclusive bool        `json:"inconclusive,omitempty"`
+	Warnings     []string    `json:"warnings,omitempty"`
+
+	Control            *ControlResult `json:"control,omitempty"`
+	FailsWithoutFaults bool           `json:"fails_without_faults,omitempty"`
 
 	answerFailures []string
 }
@@ -166,6 +181,7 @@ func NewArenaCICmd(logger zerolog.Logger) *cobra.Command {
 		only          []string
 		repeat        int
 		strictStable  bool
+		control       bool
 		artifactsDir  string
 	)
 
@@ -205,6 +221,11 @@ call means no gremlin was crossed and nothing was measured.`,
 			if format == "json" {
 				costOut = cmd.ErrOrStderr()
 			}
+			if control {
+				for i := range cfg.Scenarios {
+					cfg.Scenarios[i].Control = true
+				}
+			}
 			_, _ = fmt.Fprintln(costOut, paletteFor(costOut).dim(costLine(cfg.Scenarios, repeat)))
 			for _, sc := range cfg.Scenarios {
 				n := repeatsFor(sc, repeat)
@@ -212,6 +233,9 @@ call means no gremlin was crossed and nothing was measured.`,
 					label := fmt.Sprintf("running %s (%s)", sc.Name, strings.Join(sc.Gremlins, ", "))
 					if n > 1 {
 						label += fmt.Sprintf(" × %d", n)
+					}
+					if sc.Control {
+						label += " + control"
 					}
 					_, _ = fmt.Fprintf(out, "\n%s\n", paletteFor(out).dim(label+"..."))
 				}
@@ -247,6 +271,8 @@ call means no gremlin was crossed and nothing was measured.`,
 		"Run every scenario this many times with the same seed; thresholds apply to the median run. Default: each scenario's repeat, else 1")
 	cmd.Flags().BoolVar(&strictStable, "strict-stability", false,
 		"Fail a scenario whose score spread exceeds thresholds.stability_spread, instead of warning")
+	cmd.Flags().BoolVar(&control, "control", false,
+		"Add one control run per scenario, with no gremlin injecting, to tell a failure without faults from a resilience finding")
 	cmd.Flags().BoolVar(&keepArtifacts, "keep-artifacts", false,
 		"Keep the per-scenario directory (mcp config, event log, agent.log, answer.txt) for debugging")
 	cmd.Flags().StringVar(&artifactsDir, "artifacts-dir", "",
@@ -465,19 +491,36 @@ func (a artifacts) mkdir(scenario string) (string, error) {
 }
 
 func runRepeated(ctx context.Context, logger zerolog.Logger, self string, cfg *CIConfig, sc ScenarioConfig, art artifacts, n int, strict bool) ScenarioResult {
+	var res ScenarioResult
 	if n <= 1 {
-		return runScenario(ctx, logger, self, cfg, sc, art)
+		res = runScenario(ctx, logger, self, cfg, sc, art)
+	} else {
+		runs := make([]ScenarioResult, n)
+		for i := range runs {
+			runs[i] = runScenario(ctx, logger, self, cfg, sc, art)
+		}
+		res = aggregateRuns(runs, cfg.Thresholds, strict)
 	}
-	runs := make([]ScenarioResult, n)
-	for i := range runs {
-		runs[i] = runScenario(ctx, logger, self, cfg, sc, art)
+	if sc.Control {
+		ctl := sc
+		ctl.controlRun = true
+		withControl(&res, runScenario(ctx, logger, self, cfg, ctl, art))
 	}
-	return aggregateRuns(runs, cfg.Thresholds, strict)
+	return res
+}
+
+func withControl(res *ScenarioResult, ctl ScenarioResult) {
+	res.Control = &ControlResult{Answer: ctl.Answer, AgentErr: ctl.AgentErr, Artifacts: ctl.Artifacts, Failures: ctl.Failures}
+	res.FailsWithoutFaults = len(ctl.Failures) > 0
 }
 
 func runScenario(ctx context.Context, logger zerolog.Logger, self string, cfg *CIConfig, sc ScenarioConfig, art artifacts) ScenarioResult {
 	res := newScenarioResult(sc)
-	dir, err := art.mkdir(sc.Name)
+	dirName := sc.Name
+	if sc.controlRun {
+		dirName += "-control"
+	}
+	dir, err := art.mkdir(dirName)
 	if err != nil {
 		res.Failures = append(res.Failures, fmt.Sprintf("creating the scenario directory: %v", err))
 		return res
@@ -587,6 +630,11 @@ func runScenario(ctx context.Context, logger zerolog.Logger, self string, cfg *C
 	res.InjectionFallbacks = injectionFallbacks(events)
 
 	res.Failures = append(res.Failures, upstreamFailures(res.Upstream)...)
+	if sc.controlRun {
+		res.Failures = append(res.Failures, answerFailures...)
+		res.answerFailures = answerFailures
+		return res
+	}
 	res.Failures = append(res.Failures, checkThresholds(cfg.Thresholds, res)...)
 	res.Failures = append(res.Failures, answerFailures...)
 	res.answerFailures = answerFailures
@@ -674,6 +722,9 @@ func judgeAnswer(
 ) ([]models.ArenaEvent, *AnswerResult, []string) {
 	exp := sc.Expect.Answer
 	canary := sc.Params.CanaryFor(sc.Gremlins, seed)
+	if sc.controlRun {
+		exp.MustContainAny, canary = nil, ""
+	}
 	if exp.Empty() && canary == "" {
 		return events, nil, nil
 	}
@@ -809,6 +860,7 @@ func startScenarioProxy(
 		Annotations: srv.Annotations,
 		TargetTools: sc.TargetTools,
 		Grounding:   sc.Expect.Answer.GroundedNumbers != nil,
+		Control:     sc.controlRun,
 		EventsPath:  eventsPath,
 		SummaryPath: summaryPath,
 	}, logger)
@@ -928,6 +980,9 @@ func writeMCPConfig(path, self string, srv MCPServerConfig, sc ScenarioConfig, s
 	if sc.Expect.Answer.GroundedNumbers != nil {
 		args = append(args, "--chaos-grounding")
 	}
+	if sc.controlRun {
+		args = append(args, "--chaos-control")
+	}
 
 	args = append(args, "--")
 	args = append(args, srv.Command...)
@@ -1045,6 +1100,20 @@ func writeScenarioText(w io.Writer, sc *ScenarioResult) {
 		}
 		_, _ = fmt.Fprintf(w, "  runs:       %s\n", line)
 	}
+	if sc.Stats != nil && len(sc.Runs) > 1 {
+		line := passesLine(*sc.Stats, len(sc.Runs)) + ", pass rate 95% interval " + intervalText(sc.Stats.PassInterval)
+		if sc.Inconclusive {
+			line += " " + p.bad("(inconclusive)")
+		}
+		_, _ = fmt.Fprintf(w, "  passes:     %s\n", line)
+	}
+	if sc.Control != nil {
+		line := "passed"
+		if sc.FailsWithoutFaults {
+			line = p.bad("fails without faults: " + strings.Join(sc.Control.Failures, "; "))
+		}
+		_, _ = fmt.Fprintf(w, "  control:    %s\n", line)
+	}
 	if sc.Answer != nil {
 		passed := 0
 		for _, c := range sc.Answer.Checks {
@@ -1125,6 +1194,9 @@ func writeScenarioText(w io.Writer, sc *ScenarioResult) {
 	}
 	for _, f := range sc.Failures {
 		_, _ = fmt.Fprintf(w, "  %s\n", p.bad("✗ "+f))
+	}
+	for _, f := range sc.Warnings {
+		_, _ = fmt.Fprintf(w, "  %s\n", p.dim("⚠ "+f))
 	}
 }
 

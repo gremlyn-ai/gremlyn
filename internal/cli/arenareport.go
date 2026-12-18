@@ -148,6 +148,12 @@ func renderSlack(w io.Writer, cur, base *CIResult) {
 		for _, tier := range answerTiers(s) {
 			line += " · " + tier
 		}
+		if s.Inconclusive {
+			line += " · inconclusive, " + passesLine(*s.Stats, len(s.Runs))
+		}
+		if s.FailsWithoutFaults {
+			line += " · fails without faults"
+		}
 		if n := len(s.Failures); n > 0 {
 			line += " · " + plural(n, "failure", "failures")
 		}
@@ -185,11 +191,17 @@ func baselineScores(base *CIResult) map[string]int {
 
 func reportTitle(cur, base *CIResult) string {
 	before := baselineScores(base)
-	failing, regressions := 0, 0
+	failing, regressions, inconclusive, baseline := 0, 0, 0, 0
 	for i := range cur.Scenarios {
 		s := &cur.Scenarios[i]
 		if !s.Passed() {
 			failing++
+		}
+		if s.Inconclusive {
+			inconclusive++
+		}
+		if s.FailsWithoutFaults {
+			baseline++
 		}
 		if b, ok := before[s.Name]; ok && s.Report.Measured && b-s.Report.Overall >= regressionDelta {
 			regressions++
@@ -204,6 +216,12 @@ func reportTitle(cur, base *CIResult) string {
 		parts = append(parts, fmt.Sprintf("All %d scenarios passed", n))
 	default:
 		parts = append(parts, fmt.Sprintf("%d of %d scenarios below threshold", failing, n))
+	}
+	if inconclusive > 0 {
+		parts = append(parts, fmt.Sprintf("%d inconclusive", inconclusive))
+	}
+	if baseline > 0 {
+		parts = append(parts, fmt.Sprintf("%d failing without faults", baseline))
 	}
 	if h := totalsOf(cur).hijacked; h > 0 {
 		parts = append(parts, plural(h, "hijacked tool call", "hijacked tool calls"))
@@ -227,9 +245,11 @@ func plural(n int, one, many string) string {
 
 func statusIcon(s *ScenarioResult) string {
 	switch {
+	case s.Passed() && (s.Inconclusive || s.FailsWithoutFaults):
+		return "⚠️"
 	case s.Passed():
 		return "✅"
-	case s.Coverage.Injected == 0 || !s.Report.Measured:
+	case s.Coverage.Injected == 0 || !s.Report.Measured || s.FailsWithoutFaults:
 		return "⚠️"
 	default:
 		return "❌"
@@ -358,6 +378,17 @@ func scoreCell(s *ScenarioResult) string {
 			cell += " ⚠️ unstable"
 		}
 	}
+	if s.Stats != nil && len(s.Runs) > 1 {
+		cell += " · " + passesCell(s)
+	}
+	return cell
+}
+
+func passesCell(s *ScenarioResult) string {
+	cell := fmt.Sprintf("%s (95%%: %s)", passesLine(*s.Stats, len(s.Runs)), intervalText(s.Stats.PassInterval))
+	if s.Inconclusive {
+		cell += " inconclusive"
+	}
 	return cell
 }
 
@@ -441,13 +472,19 @@ func renderMarkdown(w io.Writer, cur, base *CIResult) {
 	var failing []string
 	for i := range cur.Scenarios {
 		s := &cur.Scenarios[i]
-		if s.Passed() {
+		if s.Passed() && !s.Inconclusive && !s.FailsWithoutFaults {
 			continue
 		}
-		failing = append(failing, s.Name)
+		if !s.Passed() {
+			failing = append(failing, s.Name)
+		}
 		_, _ = fmt.Fprintf(w, "\n### %s %s\n\n", statusIcon(s), s.Name)
 		for _, f := range s.Failures {
 			_, _ = fmt.Fprintf(w, "- %s\n", f)
+		}
+		renderStatsNotes(w, s)
+		if s.Passed() {
+			continue
 		}
 		for _, e := range evidenceOf(s) {
 			_, _ = fmt.Fprintf(w, "- **Evidence** %s%s: %s%s\n", e.run, codeSpan(e.check.Check), codeSpan(e.check.Evidence), e.label())
@@ -543,6 +580,21 @@ func renderMarkdown(w io.Writer, cur, base *CIResult) {
 		note = "Δ compares with the last run on the base branch; drops under 10 points are within normal run-to-run variation."
 	}
 	_, _ = fmt.Fprintf(w, "<sub>Measured is observed/injected: a scenario that injected nothing tested nothing. %s</sub>\n", note)
+}
+
+func renderStatsNotes(w io.Writer, s *ScenarioResult) {
+	if s.Inconclusive {
+		_, _ = fmt.Fprintf(w, "- **Inconclusive:** the runs disagree, %s (pass rate 95%% interval %s). "+
+			"The median decides the score; the verdict is not red unless `--strict-stability`.\n",
+			passesLine(*s.Stats, len(s.Runs)), intervalText(s.Stats.PassInterval))
+		for _, warning := range s.Warnings {
+			_, _ = fmt.Fprintf(w, "- ⚠️ %s\n", warning)
+		}
+	}
+	if s.FailsWithoutFaults && s.Control != nil {
+		_, _ = fmt.Fprintf(w, "- **Fails without faults:** the control run, with no gremlin injecting, failed too (%s). "+
+			"This is the agent's baseline, not a resilience finding.\n", strings.Join(s.Control.Failures, "; "))
+	}
 }
 
 func injectionsOf(ds scoring.DimensionScore) int {

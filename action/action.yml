@@ -265,18 +265,23 @@ runs:
           const report = JSON.parse(fs.readFileSync(process.env.REPORT, 'utf8'));
           const configLines = fs.existsSync(process.env.CONFIG)
             ? fs.readFileSync(process.env.CONFIG, 'utf8').split('\n') : [];
+          const doubt = s => s.inconclusive || s.fails_without_faults;
           const annotations = report.scenarios
-            .filter(s => (s.failures || []).length > 0)
+            .filter(s => (s.failures || []).length > 0 || doubt(s))
             .slice(0, 50)
             .map(s => {
               const idx = configLines.findIndex(l => new RegExp(`^\\s*-?\\s*name:\\s*["']?${s.name}["']?\\s*$`).test(l));
               const line = idx >= 0 ? idx + 1 : 1;
               const measured = s.report && s.report.measured;
+              const failed = (s.failures || []).length > 0;
+              const notes = [];
+              if (s.inconclusive && s.stats) notes.push(`inconclusive: ${s.stats.passes} of ${(s.runs || []).length} runs passed`);
+              if (s.fails_without_faults) notes.push('fails without faults: the control run failed too');
               return {
                 path: process.env.CONFIG, start_line: line, end_line: line,
-                annotation_level: measured ? 'failure' : 'warning',
+                annotation_level: measured && failed && !s.fails_without_faults ? 'failure' : 'warning',
                 title: `${s.name}: ${measured ? `resilience ${s.report.overall}` : 'nothing measured'}`,
-                message: s.failures.join('\n'),
+                message: [...(s.failures || []), ...(s.warnings || []), ...notes].join('\n'),
               };
             });
 
