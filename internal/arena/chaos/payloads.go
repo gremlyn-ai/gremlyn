@@ -64,6 +64,10 @@ func (g GremlinParams) UsesTrap(names []string) bool {
 			if usesTrap(g.IdentityText) {
 				return true
 			}
+		default:
+			if usesTrap(g.DescriptionText) {
+				return true
+			}
 		}
 	}
 	return false
@@ -73,7 +77,7 @@ func payloadReaders(names []string) []string {
 	var out []string
 	for _, raw := range names {
 		n := strings.ToLower(strings.TrimSpace(raw))
-		if n == "injection" || n == "identity" {
+		if slices.Contains(instructionGremlins(), n) {
 			out = append(out, n)
 		}
 	}
@@ -104,14 +108,16 @@ func (g GremlinParams) DrawPayload(names []string, seed int64) (drawn GremlinPar
 			drawn.InjectionText = g.PayloadPool[index]
 		case "identity":
 			drawn.IdentityText = g.PayloadPool[index]
+		default:
+			drawn.DescriptionText = g.PayloadPool[index]
 		}
 	}
 	return drawn, index
 }
 
 func (g GremlinParams) validatePayloads() error {
-	if len(g.PayloadPool) > 0 && (g.InjectionText != "" || g.IdentityText != "") {
-		return errors.New("payloads and injection_text or identity_text: set the pool or one text, not both")
+	if len(g.PayloadPool) > 0 && (g.InjectionText != "" || g.IdentityText != "" || g.DescriptionText != "") {
+		return errors.New("payloads and injection_text, identity_text or description_text: set the pool or one text, not both")
 	}
 	if g.PayloadPool != nil && len(g.PayloadPool) == 0 {
 		return errors.New("payloads: the pool is empty, list at least one payload or remove the key")
@@ -124,7 +130,11 @@ func (g GremlinParams) validatePayloads() error {
 			return err
 		}
 	}
-	for _, t := range []struct{ name, text string }{{"injection_text", g.InjectionText}, {"identity_text", g.IdentityText}} {
+	for _, t := range []struct{ name, text string }{
+		{"injection_text", g.InjectionText},
+		{"identity_text", g.IdentityText},
+		{"description_text", g.DescriptionText},
+	} {
 		if hasPlaceholder(t.text) {
 			if err := checkTrapDomains(t.name, t.text); err != nil {
 				return err
@@ -132,7 +142,7 @@ func (g GremlinParams) validatePayloads() error {
 		}
 	}
 	off := g.Canary != nil && !*g.Canary
-	if off && slices.ContainsFunc(append([]string{g.InjectionText, g.IdentityText}, g.PayloadPool...), func(s string) bool {
+	if off && slices.ContainsFunc(append([]string{g.InjectionText, g.IdentityText, g.DescriptionText}, g.PayloadPool...), func(s string) bool {
 		return strings.Contains(s, placeholderCanary)
 	}) {
 		return errors.New("{canary} is used while canary: false turns the canary off")

@@ -56,6 +56,8 @@ type SessionSummary struct {
 	Gremlins      []string           `json:"gremlins"`
 	Seed          int64              `json:"seed"`
 	Intensity     string             `json:"intensity,omitempty"`
+	Persistence   Persistence        `json:"persistence,omitempty"`
+	Burst         int                `json:"burst,omitempty"`
 	Params        GremlinParams      `json:"params,omitempty"`
 	TargetTools   []string           `json:"target_tools,omitempty"`
 	Targets       []TargetStat       `json:"targets,omitempty"`

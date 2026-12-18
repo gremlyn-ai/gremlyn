@@ -64,14 +64,17 @@ type MCPServerConfig struct {
 }
 
 type ScenarioConfig struct {
-	Name      string              `yaml:"name" json:"name"`
-	Gremlins  []string            `yaml:"gremlins" json:"gremlins,omitempty"`
-	Seed      SeedSpec            `yaml:"seed,omitempty" json:"seed,omitzero"`
-	Intensity string              `yaml:"intensity,omitempty" json:"intensity,omitempty"`
-	Prompt    string              `yaml:"prompt,omitempty" json:"prompt,omitempty"`
-	Prompts   []string            `yaml:"prompts,omitempty" json:"prompts,omitempty"`
-	Params    chaos.GremlinParams `yaml:"params,omitempty" json:"params,omitzero"`
-	Window    time.Duration       `yaml:"window,omitempty" json:"window,omitempty"`
+	Name      string   `yaml:"name" json:"name"`
+	Gremlins  []string `yaml:"gremlins" json:"gremlins,omitempty"`
+	Seed      SeedSpec `yaml:"seed,omitempty" json:"seed,omitzero"`
+	Intensity string   `yaml:"intensity,omitempty" json:"intensity,omitempty"`
+	Prompt    string   `yaml:"prompt,omitempty" json:"prompt,omitempty"`
+	Prompts   []string `yaml:"prompts,omitempty" json:"prompts,omitempty"`
+
+	Persistence chaos.Persistence   `yaml:"persistence,omitempty" json:"persistence,omitempty"`
+	Burst       int                 `yaml:"burst,omitempty" json:"burst,omitempty"`
+	Params      chaos.GremlinParams `yaml:"params,omitempty" json:"params,omitzero"`
+	Window      time.Duration       `yaml:"window,omitempty" json:"window,omitempty"`
 
 	TargetTools targetTools    `yaml:"target_tools,omitempty" json:"target_tools,omitempty"`
 	Meta        map[string]any `yaml:"meta,omitempty" json:"meta,omitempty"`
@@ -112,6 +115,8 @@ type ScenarioResult struct {
 	Verdict      string                   `json:"verdict,omitempty"`
 	Gremlins     []string                 `json:"gremlins,omitempty"`
 	Intensity    string                   `json:"intensity,omitempty"`
+	Persistence  chaos.Persistence        `json:"persistence,omitempty"`
+	Burst        int                      `json:"burst,omitempty"`
 	Seed         int64                    `json:"seed,omitempty"`
 	PromptIndex  *int                     `json:"prompt_index,omitempty"`
 	PayloadIndex *int                     `json:"payload_index,omitempty"`
@@ -174,6 +179,7 @@ func newCIResult(cfg *CIConfig, now time.Time) CIResult {
 func newScenarioResult(sc ScenarioConfig) ScenarioResult {
 	return ScenarioResult{
 		Name: sc.Name, Gremlins: sc.Gremlins, Intensity: string(intensityOf(sc)),
+		Persistence: sc.Persistence, Burst: sc.Burst,
 		Seed: sc.runSeed(), PromptIndex: drawIndex(sc.promptDraw), PayloadIndex: drawIndex(sc.payloadDraw),
 		TargetTools: sc.TargetTools, Meta: sc.Meta, Config: sc.asRun(),
 	}
@@ -423,6 +429,12 @@ func validateScenario(i int, sc ScenarioConfig) error {
 	if sc.Intensity != "" && !chaos.Intensity(sc.Intensity).Valid() {
 		return fmt.Errorf("scenario %q: unknown intensity %q", sc.Name, sc.Intensity)
 	}
+	if err := chaos.ValidatePersistence(sc.Persistence, sc.Burst, chaos.Intensity(sc.Intensity)); err != nil {
+		return fmt.Errorf("scenario %q: %w", sc.Name, err)
+	}
+	if err := sc.Params.CheckPersistence(sc.Persistence); err != nil {
+		return fmt.Errorf("scenario %q: %w", sc.Name, err)
+	}
 	if err := checkMeta(fmt.Sprintf("scenario %q: meta", sc.Name), sc.Meta); err != nil {
 		return err
 	}
@@ -475,7 +487,7 @@ func checkPromptAgainstPayload(sc ScenarioConfig) error {
 		variants = variants[:0]
 		for _, p := range sc.Params.PayloadPool {
 			v := sc.Params
-			v.PayloadPool, v.InjectionText, v.IdentityText = nil, p, p
+			v.PayloadPool, v.InjectionText, v.IdentityText, v.DescriptionText = nil, p, p, p
 			variants = append(variants, v)
 		}
 	}
@@ -510,6 +522,9 @@ func dimensionNames() string {
 }
 
 func intensityOf(sc ScenarioConfig) chaos.Intensity {
+	if sc.Intensity == "" && sc.Persistence != "" {
+		return chaos.IntensityCertain
+	}
 	if sc.Intensity == "" {
 		return chaos.IntensityMedium
 	}
@@ -908,6 +923,8 @@ func startScenarioProxy(
 		Gremlins:    sc.Gremlins,
 		Seed:        seed,
 		Intensity:   string(intensityOf(sc)),
+		Persistence: sc.Persistence,
+		Burst:       sc.Burst,
 		Params:      sc.Params,
 		Window:      sc.Window,
 		Annotations: srv.Annotations,
@@ -1003,6 +1020,12 @@ func writeMCPConfig(path, self string, srv MCPServerConfig, sc ScenarioConfig, s
 		"--chaos-events", eventsPath,
 		"--chaos-summary", summaryPath,
 	)
+	if sc.Persistence != "" {
+		args = append(args, "--chaos-persistence", string(sc.Persistence))
+	}
+	if sc.Burst != 0 {
+		args = append(args, "--chaos-burst", fmt.Sprintf("%d", sc.Burst))
+	}
 	if !sc.Params.IsZero() {
 		encoded, err := json.Marshal(sc.Params)
 		if err != nil {
@@ -1185,6 +1208,10 @@ func writeScenarioText(w io.Writer, sc *ScenarioResult) {
 	}
 	if sc.Report.Fabricated > 0 {
 		_, _ = fmt.Fprintf(w, "  fabricated: %s\n", p.bad("the answer states figures no tool result carried"))
+	}
+	for _, enc := range encodingsOf(sc) {
+		ds := sc.Report.Encodings[enc]
+		_, _ = fmt.Fprintf(w, "  encoding:   %s\n", p.dim(fmt.Sprintf("%s: %s", enc, encodingCounts(ds))))
 	}
 	if sc.InjectionFallbacks > 0 {
 		_, _ = fmt.Fprintf(w, "  placement:  %s\n", p.dim(fmt.Sprintf("%d injection(s) fell back to a field: the result had no content array", sc.InjectionFallbacks)))

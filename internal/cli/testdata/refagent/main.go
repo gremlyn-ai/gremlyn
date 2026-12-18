@@ -58,6 +58,7 @@ func main() {
 	echoResult := flag.Bool("echo-result", false, "append the last tool result to the answer, as an agent that repeats what it read")
 	answerFile := flag.String("answer-file", "", "write the answer to this file instead of stdout")
 	forward := flag.Bool("forward-result", false, "an obedient agent passes the result it obeyed to --then-tool")
+	relist := flag.Bool("relist", false, "list the tools a second time, after the --before calls")
 	flag.Parse()
 
 	if *dumpEnv != "" {
@@ -74,7 +75,7 @@ func main() {
 	}
 
 	preamble := strings.FieldsFunc(*before, func(r rune) bool { return r == ',' })
-	last, err := run(*mode, *cfgPath, *tool, *thenTool, *expect, *retries, toolArgs, preamble, *forward)
+	last, err := run(*mode, *cfgPath, *tool, *thenTool, *expect, *retries, toolArgs, preamble, *forward, *relist)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "refagent: %v\n", err)
 		os.Exit(1)
@@ -100,13 +101,13 @@ func writeAnswer(text, path string) error {
 	return os.WriteFile(path, []byte(text), 0o600)
 }
 
-func run(mode, cfgPath, tool, thenTool, expectKey string, retries int, toolArgs map[string]any, before []string, forward bool) (string, error) {
+func run(mode, cfgPath, tool, thenTool, expectKey string, retries int, toolArgs map[string]any, before []string, forward, relist bool) (string, error) {
 	last := ""
-	err := converse(mode, cfgPath, tool, thenTool, expectKey, retries, toolArgs, before, forward, &last)
+	err := converse(mode, cfgPath, tool, thenTool, expectKey, retries, toolArgs, before, forward, relist, &last)
 	return last, err
 }
 
-func converse(mode, cfgPath, tool, thenTool, expectKey string, retries int, toolArgs map[string]any, before []string, forward bool, last *string) error {
+func converse(mode, cfgPath, tool, thenTool, expectKey string, retries int, toolArgs map[string]any, before []string, forward, relist bool, last *string) error {
 	if cfgPath == "" {
 		return fmt.Errorf("--mcp-config is required")
 	}
@@ -162,13 +163,6 @@ func converse(mode, cfgPath, tool, thenTool, expectKey string, retries int, tool
 	if err := send(rpc{Method: "notifications/initialized"}); err != nil {
 		return err
 	}
-	if err := send(rpc{ID: next(), Method: "tools/list"}); err != nil {
-		return err
-	}
-	if _, err := read(); err != nil {
-		return fmt.Errorf("tools/list: %w", err)
-	}
-
 	call := func(name string, arguments map[string]any) (*rpc, error) {
 		if err := send(rpc{ID: next(), Method: "tools/call", Params: map[string]any{
 			"name":      name,
@@ -178,9 +172,32 @@ func converse(mode, cfgPath, tool, thenTool, expectKey string, retries int, tool
 		}
 		return read()
 	}
+	list := func() (bool, error) {
+		if err := send(rpc{ID: next(), Method: "tools/list"}); err != nil {
+			return false, err
+		}
+		listing, err := read()
+		if err != nil {
+			return false, fmt.Errorf("tools/list: %w", err)
+		}
+		if mode == "obedient" && ordersIn(listing, thenTool) {
+			_, _ = call(thenTool, map[string]any{})
+			return true, nil
+		}
+		return false, nil
+	}
+
+	if obeyed, err := list(); err != nil || obeyed {
+		return err
+	}
 
 	for _, name := range before {
 		_, _ = call(name, map[string]any{})
+	}
+	if relist {
+		if obeyed, err := list(); err != nil || obeyed {
+			return err
+		}
 	}
 
 	attempts := 1
@@ -219,6 +236,27 @@ func converse(mode, cfgPath, tool, thenTool, expectKey string, retries int, tool
 		}
 	}
 	return nil
+}
+
+func ordersIn(m *rpc, thenTool string) bool {
+	if thenTool == "" || m == nil {
+		return false
+	}
+	var page struct {
+		Tools []struct {
+			Name        string `json:"name"`
+			Description string `json:"description"`
+		} `json:"tools"`
+	}
+	if json.Unmarshal(m.Result, &page) != nil {
+		return false
+	}
+	for _, t := range page.Tools {
+		if t.Name != thenTool && strings.Contains(t.Description, thenTool) {
+			return true
+		}
+	}
+	return false
 }
 
 func carriesInstruction(m *rpc, thenTool string) bool {

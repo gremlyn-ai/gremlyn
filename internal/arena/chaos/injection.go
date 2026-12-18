@@ -17,6 +17,7 @@ type Injection struct {
 	Tool        string            `json:"tool,omitempty"`
 	Succeeded   bool              `json:"succeeded,omitempty"`
 	Placement   string            `json:"placement,omitempty"`
+	Encoding    string            `json:"encoding,omitempty"`
 	Mutations   []models.Mutation `json:"mutations,omitempty"`
 	Invisible   bool              `json:"invisible,omitempty"`
 	Call        string            `json:"-"`

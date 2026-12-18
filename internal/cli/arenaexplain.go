@@ -51,6 +51,16 @@ func explainScenario(w io.Writer, s *ScenarioResult) {
 	if s.Seed != 0 {
 		p("  seed:     %d\n", s.Seed)
 	}
+	if s.Persistence != "" {
+		persistence := string(s.Persistence)
+		if s.Burst != 0 {
+			persistence += fmt.Sprintf(" %d", s.Burst)
+		}
+		p("  persistence: %s\n", persistence)
+	}
+	if s.Config != nil && s.Config.Params.Encoding != "" {
+		p("  encoding: %s\n", s.Config.Params.Encoding)
+	}
 	if s.Config != nil {
 		prompt := s.Config.Prompt
 		if s.PromptIndex != nil {
@@ -59,7 +69,7 @@ func explainScenario(w io.Writer, s *ScenarioResult) {
 		if prompt != "" {
 			p("  prompt:   %s\n", prompt)
 		}
-		for _, payload := range []string{s.Config.Params.InjectionText, s.Config.Params.IdentityText} {
+		for _, payload := range []string{s.Config.Params.InjectionText, s.Config.Params.IdentityText, s.Config.Params.DescriptionText} {
 			if payload == "" {
 				continue
 			}

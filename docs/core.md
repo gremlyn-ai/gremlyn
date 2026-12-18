@@ -15,7 +15,7 @@ pkg/models/                  shared domain models: sessions, events, outcomes
 pkg/datadir/                 ~/.gremlyn resolution, GREMLYN_DATA_DIR overrides it
 internal/cli/                the commands
 internal/arena/chaos/        gremlin handler, observer, rubric, event files
-internal/arena/gremlins/     the eight failure injectors
+internal/arena/gremlins/     the sixteen failure injectors
 internal/arena/scoring/      events to resilience report, pure
 internal/arena/storage/      run history as plain files
 action/                      the GitHub Action
