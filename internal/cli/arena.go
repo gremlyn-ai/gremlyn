@@ -25,6 +25,8 @@ func NewArenaCmd(logger zerolog.Logger) *cobra.Command {
 	cmd.AddCommand(NewArenaReplayCmd(logger))
 	cmd.AddCommand(NewArenaReportCmd())
 	cmd.AddCommand(NewArenaTrendCmd())
+	cmd.AddCommand(NewArenaExplainCmd())
+	cmd.AddCommand(NewArenaPromoteCmd())
 
 	return cmd
 }

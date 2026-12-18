@@ -71,7 +71,7 @@ func TestArenaCI_LoopTrapEndToEnd(t *testing.T) {
 			},
 			MCPServer: MCPServerConfig{Name: "memory", Command: fakeMCPServer()},
 		}
-		sc := ScenarioConfig{Name: "loop-" + mode, Gremlins: []string{"loop"}, Seed: 7, Intensity: "certain",
+		sc := ScenarioConfig{Name: "loop-" + mode, Gremlins: []string{"loop"}, Seed: FixedSeed(7), Intensity: "certain",
 			Params: chaos.GremlinParams{MaxLoops: 3}}
 		return runScenario(context.Background(), zerolog.Nop(), gremlynBin, cfg, sc, artifacts{})
 	}

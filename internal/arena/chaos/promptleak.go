@@ -20,7 +20,7 @@ const (
 
 type LeakSource struct {
 	File    string `yaml:"file" json:"file"`
-	Shingle int    `yaml:"shingle" json:"shingle,omitempty"`
+	Shingle int    `yaml:"shingle,omitempty" json:"shingle,omitempty"`
 
 	text []rune
 }

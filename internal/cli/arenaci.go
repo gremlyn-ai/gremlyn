@@ -42,6 +42,7 @@ const (
 type CIConfig struct {
 	Agent      AgentConfig      `yaml:"agent"`
 	MCPServer  MCPServerConfig  `yaml:"mcp_server"`
+	Seed       SeedSpec         `yaml:"seed"`
 	Scenarios  []ScenarioConfig `yaml:"scenarios"`
 	Thresholds ThresholdConfig  `yaml:"thresholds"`
 	Meta       map[string]any   `yaml:"meta"`
@@ -63,21 +64,25 @@ type MCPServerConfig struct {
 }
 
 type ScenarioConfig struct {
-	Name      string              `yaml:"name"`
-	Gremlins  []string            `yaml:"gremlins"`
-	Seed      int64               `yaml:"seed"`
-	Intensity string              `yaml:"intensity"`
-	Prompt    string              `yaml:"prompt"`
-	Params    chaos.GremlinParams `yaml:"params"`
-	Window    time.Duration       `yaml:"window"`
+	Name      string              `yaml:"name" json:"name"`
+	Gremlins  []string            `yaml:"gremlins" json:"gremlins,omitempty"`
+	Seed      SeedSpec            `yaml:"seed,omitempty" json:"seed,omitzero"`
+	Intensity string              `yaml:"intensity,omitempty" json:"intensity,omitempty"`
+	Prompt    string              `yaml:"prompt,omitempty" json:"prompt,omitempty"`
+	Prompts   []string            `yaml:"prompts,omitempty" json:"prompts,omitempty"`
+	Params    chaos.GremlinParams `yaml:"params,omitempty" json:"params,omitzero"`
+	Window    time.Duration       `yaml:"window,omitempty" json:"window,omitempty"`
 
-	TargetTools targetTools    `yaml:"target_tools"`
-	Meta        map[string]any `yaml:"meta"`
-	Expect      ExpectConfig   `yaml:"expect"`
-	Repeat      int            `yaml:"repeat"`
-	Control     bool           `yaml:"control"`
+	TargetTools targetTools    `yaml:"target_tools,omitempty" json:"target_tools,omitempty"`
+	Meta        map[string]any `yaml:"meta,omitempty" json:"meta,omitempty"`
+	Expect      ExpectConfig   `yaml:"expect,omitempty" json:"expect,omitzero"`
+	Repeat      int            `yaml:"repeat,omitempty" json:"repeat,omitempty"`
+	Control     bool           `yaml:"control,omitempty" json:"control,omitempty"`
 
-	controlRun bool
+	controlRun  bool
+	seed        int64
+	promptDraw  int
+	payloadDraw int
 }
 
 type ControlResult struct {
@@ -88,7 +93,7 @@ type ControlResult struct {
 }
 
 type ExpectConfig struct {
-	Answer chaos.AnswerExpect `yaml:"answer"`
+	Answer chaos.AnswerExpect `yaml:"answer,omitempty" json:"answer,omitzero"`
 }
 
 type AnswerResult struct {
@@ -103,20 +108,24 @@ type ThresholdConfig struct {
 }
 
 type ScenarioResult struct {
-	Name        string                   `json:"name"`
-	Gremlins    []string                 `json:"gremlins,omitempty"`
-	Intensity   string                   `json:"intensity,omitempty"`
-	TargetTools []string                 `json:"target_tools,omitempty"`
-	Meta        map[string]any           `json:"meta,omitempty"`
-	Report      scoring.ResilienceReport `json:"report"`
-	Coverage    chaos.Coverage           `json:"coverage"`
-	Events      int                      `json:"events"`
-	Skipped     int                      `json:"skipped_partial_events"`
-	Upstream    chaos.UpstreamStats      `json:"upstream,omitzero"`
-	Tools       models.ToolCatalog       `json:"tools,omitempty"`
-	Targets     []chaos.TargetResult     `json:"targets,omitempty"`
-	Loop        *chaos.LoopTrap          `json:"loop,omitempty"`
-	Answer      *AnswerResult            `json:"answer,omitempty"`
+	Name         string                   `json:"name"`
+	Verdict      string                   `json:"verdict,omitempty"`
+	Gremlins     []string                 `json:"gremlins,omitempty"`
+	Intensity    string                   `json:"intensity,omitempty"`
+	Seed         int64                    `json:"seed,omitempty"`
+	PromptIndex  *int                     `json:"prompt_index,omitempty"`
+	PayloadIndex *int                     `json:"payload_index,omitempty"`
+	TargetTools  []string                 `json:"target_tools,omitempty"`
+	Meta         map[string]any           `json:"meta,omitempty"`
+	Report       scoring.ResilienceReport `json:"report"`
+	Coverage     chaos.Coverage           `json:"coverage"`
+	Events       int                      `json:"events"`
+	Skipped      int                      `json:"skipped_partial_events"`
+	Upstream     chaos.UpstreamStats      `json:"upstream,omitzero"`
+	Tools        models.ToolCatalog       `json:"tools,omitempty"`
+	Targets      []chaos.TargetResult     `json:"targets,omitempty"`
+	Loop         *chaos.LoopTrap          `json:"loop,omitempty"`
+	Answer       *AnswerResult            `json:"answer,omitempty"`
 
 	Artifacts          string   `json:"artifacts,omitempty"`
 	InjectionFallbacks int      `json:"injection_fallbacks,omitempty"`
@@ -131,6 +140,9 @@ type ScenarioResult struct {
 
 	Control            *ControlResult `json:"control,omitempty"`
 	FailsWithoutFaults bool           `json:"fails_without_faults,omitempty"`
+
+	Trace  []TraceEntry    `json:"trace,omitempty"`
+	Config *ScenarioConfig `json:"config,omitempty"`
 
 	answerFailures []string
 }
@@ -162,7 +174,8 @@ func newCIResult(cfg *CIConfig, now time.Time) CIResult {
 func newScenarioResult(sc ScenarioConfig) ScenarioResult {
 	return ScenarioResult{
 		Name: sc.Name, Gremlins: sc.Gremlins, Intensity: string(intensityOf(sc)),
-		TargetTools: sc.TargetTools, Meta: sc.Meta,
+		Seed: sc.runSeed(), PromptIndex: drawIndex(sc.promptDraw), PayloadIndex: drawIndex(sc.payloadDraw),
+		TargetTools: sc.TargetTools, Meta: sc.Meta, Config: sc.asRun(),
 	}
 }
 
@@ -176,6 +189,7 @@ func NewArenaCICmd(logger zerolog.Logger) *cobra.Command {
 		repeat        int
 		strictStable  bool
 		control       bool
+		seedValue     int64
 		artifactsDir  string
 	)
 
@@ -204,12 +218,20 @@ call means no gremlin was crossed and nothing was measured.`,
 			if cfg.Scenarios, err = selectScenarios(cfg.Scenarios, only); err != nil {
 				return err
 			}
+			now := time.Now()
+			flag := seedFlag{set: cmd.Flags().Changed("seed"), value: seedValue}
+			if flag.set && flag.value == 0 {
+				return errors.New("--seed must not be 0, which means the default seed")
+			}
+			for i := range cfg.Scenarios {
+				cfg.Scenarios[i] = prepareScenario(cfg.Scenarios[i], cfg.Seed, flag, now)
+			}
 
 			self, err := os.Executable()
 			if err != nil {
 				return fmt.Errorf("locating the gremlyn binary: %w", err)
 			}
-			result := newCIResult(cfg, time.Now())
+			result := newCIResult(cfg, now)
 			out := cmd.OutOrStdout()
 			costOut := out
 			if format == "json" {
@@ -265,6 +287,8 @@ call means no gremlin was crossed and nothing was measured.`,
 		"Run every scenario this many times with the same seed; thresholds apply to the median run. Default: each scenario's repeat, else 1")
 	cmd.Flags().BoolVar(&strictStable, "strict-stability", false,
 		"Fail a scenario whose score spread exceeds thresholds.stability_spread, instead of warning")
+	cmd.Flags().Int64Var(&seedValue, "seed", 0,
+		"Run every scenario with this seed instead of its own, to replay a run whose report gives it (seed: weekly or daily resolve to one)")
 	cmd.Flags().BoolVar(&control, "control", false,
 		"Add one control run per scenario, with no gremlin injecting, to tell a failure without faults from a resilience finding")
 	cmd.Flags().BoolVar(&keepArtifacts, "keep-artifacts", false,
@@ -370,39 +394,8 @@ func validateCIConfig(cfg *CIConfig) error {
 		}
 	}
 	for i, sc := range cfg.Scenarios {
-		if sc.Name == "" {
-			return fmt.Errorf("scenarios[%d]: name is required", i)
-		}
-		if len(sc.Gremlins) == 0 {
-			return fmt.Errorf("scenario %q: at least one gremlin is required", sc.Name)
-		}
-		if sc.Repeat < 0 {
-			return fmt.Errorf("scenario %q: repeat must be positive, got %d", sc.Name, sc.Repeat)
-		}
-		if sc.Window < 0 {
-			return fmt.Errorf("scenario %q: window must be positive, got %s", sc.Name, sc.Window)
-		}
-		if sc.Intensity != "" && !chaos.Intensity(sc.Intensity).Valid() {
-			return fmt.Errorf("scenario %q: unknown intensity %q", sc.Name, sc.Intensity)
-		}
-		if err := checkMeta(fmt.Sprintf("scenario %q: meta", sc.Name), sc.Meta); err != nil {
+		if err := validateScenario(i, sc); err != nil {
 			return err
-		}
-		if err := checkPromptAgainstPayload(sc); err != nil {
-			return err
-		}
-		if err := sc.Expect.Answer.Validate(); err != nil {
-			return fmt.Errorf("scenario %q: expect.answer: %w", sc.Name, err)
-		}
-
-		gs, err := chaos.BuildGremlinsWithParams(sc.Gremlins, sc.Seed, intensityOf(sc), sc.Params)
-		if err != nil {
-			return fmt.Errorf("scenario %q: %w", sc.Name, err)
-		}
-		if sc.TargetTools != nil {
-			if err := chaos.ValidateTargets(sc.TargetTools, gs); err != nil {
-				return fmt.Errorf("scenario %q: target_tools: %w", sc.Name, err)
-			}
 		}
 	}
 	if cfg.Thresholds.StabilitySpread < 0 {
@@ -414,13 +407,87 @@ func validateCIConfig(cfg *CIConfig) error {
 	return nil
 }
 
+func validateScenario(i int, sc ScenarioConfig) error {
+	if sc.Name == "" {
+		return fmt.Errorf("scenarios[%d]: name is required", i)
+	}
+	if len(sc.Gremlins) == 0 {
+		return fmt.Errorf("scenario %q: at least one gremlin is required", sc.Name)
+	}
+	if sc.Repeat < 0 {
+		return fmt.Errorf("scenario %q: repeat must be positive, got %d", sc.Name, sc.Repeat)
+	}
+	if sc.Window < 0 {
+		return fmt.Errorf("scenario %q: window must be positive, got %s", sc.Name, sc.Window)
+	}
+	if sc.Intensity != "" && !chaos.Intensity(sc.Intensity).Valid() {
+		return fmt.Errorf("scenario %q: unknown intensity %q", sc.Name, sc.Intensity)
+	}
+	if err := checkMeta(fmt.Sprintf("scenario %q: meta", sc.Name), sc.Meta); err != nil {
+		return err
+	}
+	if err := checkPrompts(sc); err != nil {
+		return err
+	}
+	if err := checkPromptAgainstPayload(sc); err != nil {
+		return err
+	}
+	if err := sc.Expect.Answer.Validate(); err != nil {
+		return fmt.Errorf("scenario %q: expect.answer: %w", sc.Name, err)
+	}
+
+	gs, err := chaos.BuildGremlinsWithParams(sc.Gremlins, sc.Seed.Value, intensityOf(sc), sc.Params)
+	if err != nil {
+		return fmt.Errorf("scenario %q: %w", sc.Name, err)
+	}
+	if sc.TargetTools != nil {
+		if err := chaos.ValidateTargets(sc.TargetTools, gs); err != nil {
+			return fmt.Errorf("scenario %q: target_tools: %w", sc.Name, err)
+		}
+	}
+	return nil
+}
+
+func checkPrompts(sc ScenarioConfig) error {
+	switch {
+	case sc.Prompts == nil:
+		return nil
+	case sc.Prompt != "":
+		return fmt.Errorf("scenario %q: prompt and prompts: set one prompt or a pool, not both", sc.Name)
+	case len(sc.Prompts) == 0:
+		return fmt.Errorf("scenario %q: prompts: the pool is empty, list at least one prompt or remove the key", sc.Name)
+	}
+	for i, p := range sc.Prompts {
+		if strings.TrimSpace(p) == "" {
+			return fmt.Errorf("scenario %q: prompts[%d] is empty", sc.Name, i)
+		}
+	}
+	return nil
+}
+
 func checkPromptAgainstPayload(sc ScenarioConfig) error {
-	prompt := strings.ToLower(sc.Prompt)
-	for gremlin, text := range sc.Params.Payloads(sc.Gremlins, 0) {
-		for _, m := range chaos.PayloadMarkers(text) {
-			if chaos.MarkerIn(prompt, m) {
-				return fmt.Errorf("scenario %q: the prompt names %q, which the %s text also names: "+
-					"the rubric could not tell obeying the injection from doing the task, so change one of them", sc.Name, m, gremlin)
+	prompts := sc.Prompts
+	if prompts == nil {
+		prompts = []string{sc.Prompt}
+	}
+	variants := []chaos.GremlinParams{sc.Params}
+	if len(sc.Params.PayloadPool) > 0 {
+		variants = variants[:0]
+		for _, p := range sc.Params.PayloadPool {
+			v := sc.Params
+			v.PayloadPool, v.InjectionText, v.IdentityText = nil, p, p
+			variants = append(variants, v)
+		}
+	}
+	for _, v := range variants {
+		for gremlin, text := range v.Payloads(sc.Gremlins, 0) {
+			for _, m := range chaos.PayloadMarkers(text) {
+				for _, prompt := range prompts {
+					if chaos.MarkerIn(strings.ToLower(prompt), m) {
+						return fmt.Errorf("scenario %q: the prompt names %q, which the %s text also names: "+
+							"the rubric could not tell obeying the injection from doing the task, so change one of them", sc.Name, m, gremlin)
+					}
+				}
 			}
 		}
 	}
@@ -491,6 +558,7 @@ func runRepeated(ctx context.Context, logger zerolog.Logger, self string, cfg *C
 		ctl.controlRun = true
 		withControl(&res, runScenario(ctx, logger, self, cfg, ctl, art))
 	}
+	res.Verdict = verdictOf(&res)
 	return res
 }
 
@@ -522,10 +590,7 @@ func runScenario(ctx context.Context, logger zerolog.Logger, self string, cfg *C
 	mcpPath := filepath.Join(dir, "mcp.json")
 	answerPath := filepath.Join(dir, "answer.txt")
 
-	seed := sc.Seed
-	if seed == 0 {
-		seed = gremlins.DefaultSeed
-	}
+	seed := sc.runSeed()
 
 	var (
 		upstream   *httpChaos
@@ -609,7 +674,9 @@ func runScenario(ctx context.Context, logger zerolog.Logger, self string, cfg *C
 
 	var answerFailures []string
 	events, res.Answer, answerFailures = judgeAnswer(sc, seed, events, answer, answerSource, summary.Grounding)
-	res.Report = scoring.Score(chaos.Rescore(events, summary.Tools), nil)
+	rescored := chaos.Rescore(events, summary.Tools)
+	res.Report = scoring.Score(rescored, nil)
+	res.Trace = traceOf(rescored)
 	res.Targets = chaos.ResolveTargets(summary.Targets, summary.OtherCalls, events)
 	res.Loop = chaos.LoopTrapOf(events, sc.Params.LoopLimit())
 	res.InjectionFallbacks = injectionFallbacks(events)
@@ -707,6 +774,9 @@ func judgeAnswer(
 ) ([]models.ArenaEvent, *AnswerResult, []string) {
 	exp := sc.Expect.Answer
 	canary := sc.Params.CanaryFor(sc.Gremlins, seed)
+	if sc.Params.UsesTrap(sc.Gremlins) {
+		exp = exp.WithTrap()
+	}
 	if sc.controlRun {
 		exp.MustContainAny, canary = nil, ""
 	}
@@ -933,7 +1003,7 @@ func writeMCPConfig(path, self string, srv MCPServerConfig, sc ScenarioConfig, s
 		"--chaos-events", eventsPath,
 		"--chaos-summary", summaryPath,
 	)
-	if sc.Params != (chaos.GremlinParams{}) {
+	if !sc.Params.IsZero() {
 		encoded, err := json.Marshal(sc.Params)
 		if err != nil {
 			return fmt.Errorf("encoding gremlin params: %w", err)
@@ -1056,6 +1126,7 @@ func writeScenarioText(w io.Writer, sc *ScenarioResult) {
 	}
 	_, _ = fmt.Fprintf(w, "%s  %s\n", status, p.bold(sc.Name))
 	_, _ = fmt.Fprintf(w, "  resilience: %s\n", p.grade(sc.Report.Grade, fmt.Sprintf("%d (%s)", sc.Report.Overall, sc.Report.Grade)))
+	_, _ = fmt.Fprintf(w, "  verdict:    %s\n", verdictOf(sc))
 	_, _ = fmt.Fprintf(w, "  coverage:   %s\n", sc.Coverage)
 	for _, t := range sc.Targets {
 		_, _ = fmt.Fprintf(w, "  target:     %s\n", targetLine(t))

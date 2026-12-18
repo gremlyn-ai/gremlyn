@@ -127,7 +127,7 @@ func TestRenderMarkdown_Repeats(t *testing.T) {
 	var b strings.Builder
 	renderMarkdown(&b, &CIResult{Scenarios: []ScenarioResult{res}}, nil)
 	out := b.String()
-	assert.Contains(t, out, "**88** good · median of 3, 0–90 ⚠️ unstable")
+	assert.Contains(t, out, "**88** good · breached · median of 3, 0–90 ⚠️ unstable")
 	assert.Contains(t, out, "**🚨 Leaked:** 1 answer check found", "a leak in a run that is not the median still shows")
 }
 
@@ -141,7 +141,7 @@ func TestRunRepeated_SameSeedEveryRun(t *testing.T) {
 			"--mcp-config", PlaceholderMCPConfig, "--prompt", PlaceholderPrompt}, Timeout: 60 * time.Second},
 		MCPServer: MCPServerConfig{Name: "memory", Command: fakeMCPServer()},
 	}
-	sc := ScenarioConfig{Name: "repeat", Gremlins: []string{"timeout"}, Seed: 7, Intensity: "certain", Prompt: "read",
+	sc := ScenarioConfig{Name: "repeat", Gremlins: []string{"timeout"}, Seed: FixedSeed(7), Intensity: "certain", Prompt: "read",
 		Params: chaos.GremlinParams{MinTimeoutMs: 50, MaxTimeoutMs: 100}}
 	res := runRepeated(context.Background(), zerolog.Nop(), gremlynBin, cfg, sc, artifacts{}, 3, false)
 	require.Len(t, res.Runs, 3)

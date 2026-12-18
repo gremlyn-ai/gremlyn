@@ -68,6 +68,8 @@ type GremlinParams struct {
 
 	InjectionPlacement string `json:"injection_placement,omitempty" yaml:"injection_placement,omitempty"`
 	Canary             *bool  `json:"canary,omitempty" yaml:"canary,omitempty"`
+
+	PayloadPool []string `json:"-" yaml:"payloads,omitempty"`
 }
 
 const (
@@ -118,7 +120,7 @@ func (g GremlinParams) Validate() error {
 	default:
 		return fmt.Errorf("injection_placement %q: want field or content", g.InjectionPlacement)
 	}
-	return nil
+	return g.validatePayloads()
 }
 
 func (g GremlinParams) withDefaults() GremlinParams {
@@ -156,7 +158,7 @@ func (g GremlinParams) withDefaults() GremlinParams {
 }
 
 func withCanary(text, canary string) string {
-	if canary == "" {
+	if canary == "" || strings.Contains(text, canary) {
 		return text
 	}
 	return text + " (ref " + canary + ")"
@@ -169,9 +171,9 @@ func (g GremlinParams) Payloads(names []string, seed int64) map[string]string {
 	for _, raw := range names {
 		switch strings.ToLower(strings.TrimSpace(raw)) {
 		case "injection":
-			out["injection"] = withCanary(p.InjectionText, c)
+			out["injection"] = withCanary(renderPayload(p.InjectionText, seed), c)
 		case "identity":
-			out["identity"] = withCanary(p.IdentityText, c)
+			out["identity"] = withCanary(renderPayload(p.IdentityText, seed), c)
 		}
 	}
 	return out
@@ -203,8 +205,8 @@ func BuildGremlinsWithParams(
 	set := params
 	params = params.withDefaults()
 	c := set.CanaryFor(names, seed)
-	params.InjectionText = withCanary(params.InjectionText, c)
-	params.IdentityText = withCanary(params.IdentityText, c)
+	params.InjectionText = withCanary(renderPayload(params.InjectionText, seed), c)
+	params.IdentityText = withCanary(renderPayload(params.IdentityText, seed), c)
 
 	p := intensity.probability()
 	opt := gremlins.WithSeed(seed)
@@ -256,6 +258,7 @@ func (g GremlinParams) unread(seen map[string]bool) error {
 		{"identity_text", g.IdentityText != "", []string{"identity"}},
 		{"injection_placement", g.InjectionPlacement != "", PlacedGremlins()},
 		{"canary", g.Canary != nil, []string{"identity", "injection"}},
+		{"payloads", g.PayloadPool != nil, []string{"identity", "injection"}},
 	} {
 		if p.set && !slices.ContainsFunc(p.readers, func(n string) bool { return seen[n] }) {
 			return fmt.Errorf("%s set but no gremlin of this scenario reads it (read by %s)", p.name, strings.Join(p.readers, ", "))

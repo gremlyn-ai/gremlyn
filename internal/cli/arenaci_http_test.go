@@ -186,7 +186,7 @@ func httpCIConfig(agentBin, mode, url string) *CIConfig {
 }
 
 func httpScenario(name string, gremlins ...string) ScenarioConfig {
-	sc := ScenarioConfig{Name: name, Gremlins: gremlins, Seed: 7, Intensity: "certain", Prompt: "read the graph"}
+	sc := ScenarioConfig{Name: name, Gremlins: gremlins, Seed: FixedSeed(7), Intensity: "certain", Prompt: "read the graph"}
 	if slices.Contains(gremlins, "timeout") {
 		sc.Params = chaos.GremlinParams{MinTimeoutMs: 50, MaxTimeoutMs: 100}
 	}

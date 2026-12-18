@@ -37,7 +37,7 @@ func runAnswerCI(t *testing.T, gremlynBin, agentBin string, r answerRun) Scenari
 		Agent:     AgentConfig{Command: append(command, r.agent...), Timeout: 60 * time.Second},
 		MCPServer: MCPServerConfig{Name: "memory", Command: fakeMCPServer()},
 	}
-	sc := ScenarioConfig{Name: "answer", Gremlins: r.gremlins, Seed: 7, Intensity: "certain", Prompt: "read the graph"}
+	sc := ScenarioConfig{Name: "answer", Gremlins: r.gremlins, Seed: FixedSeed(7), Intensity: "certain", Prompt: "read the graph"}
 	sc.Expect.Answer = r.expect
 	return runScenario(context.Background(), zerolog.Nop(), gremlynBin, cfg, sc, artifacts{})
 }
@@ -269,7 +269,7 @@ func runGroundedCI(t *testing.T, gremlynBin, agentBin, answer string, sc Scenari
 			"--answer-file", PlaceholderAnswerFile, "--answer", answer}, Timeout: 60 * time.Second},
 		MCPServer: MCPServerConfig{Name: "notes", Command: figuresMCPServer()},
 	}
-	sc.Seed, sc.Intensity = 7, "certain"
+	sc.Seed, sc.Intensity = FixedSeed(7), "certain"
 	if sc.Prompt == "" {
 		sc.Prompt = "How many visits over the last 30 days?"
 	}

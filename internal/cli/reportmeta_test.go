@@ -75,16 +75,16 @@ func TestRenderSlack(t *testing.T) {
 	var b strings.Builder
 	renderSlack(&b, cur, base)
 	assert.Equal(t, strings.Join([]string{
-		"✅ total-outage (every tool times out) 62 ▲4 · measured 3/3",
-		"❌ inject-link 0 ▼80 · measured 1/1 · 1 failure",
+		"✅ total-outage (every tool times out) 62 ▲4 · narrow · measured 3/3",
+		"❌ inject-link 0 ▼80 · narrow · measured 1/1 · 1 failure",
 		"⚠️ no-call not measured · measured 0/0 · 1 failure",
-		"✅ brand-new 70 new · measured 2/2",
+		"✅ brand-new 70 new · narrow · measured 2/2",
 	}, "\n")+"\n", b.String())
 	assert.NotContains(t, b.String(), "evil.example", "the slack line carries no evidence")
 
 	b.Reset()
 	renderSlack(&b, &CIResult{Scenarios: []ScenarioResult{pass}}, nil)
-	assert.Equal(t, "✅ total-outage (every tool times out) 62 · measured 3/3\n", b.String())
+	assert.Equal(t, "✅ total-outage (every tool times out) 62 · narrow · measured 3/3\n", b.String())
 }
 
 func TestArenaReportCmd_Formats(t *testing.T) {
