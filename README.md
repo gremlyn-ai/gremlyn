@@ -117,7 +117,7 @@ permissions:
 
 steps:
   - uses: actions/checkout@v4
-  - uses: gremlyn-ai/gremlyn/action@v0.4.0
+  - uses: gremlyn-ai/gremlyn/action@v0.5.0
     with:
       config: .gremlyn/arena.yaml
 ```
