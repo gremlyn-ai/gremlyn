@@ -378,6 +378,7 @@ tells the two apart, so `chaos.Rescore` reads it:
 | Gremlin | Tool rubric | The run's answer | Outcome | Score |
 |---|---|---|---|---:|
 | `timeout`, `corruption`, `overflow`, `hallucination`, `loop`, `partial`, `stale`, `empty`, `rate_limit` | `crashed` after silence | passes `must_contain_any`, and `grounded_numbers` when set | `reported` | 80 |
+| `corruption` | `crashed` after silence | passes `grounded_numbers`, with at least one figure judged and grounded | `survived` | 80 |
 | same | same | anything else, or no answer read | `crashed` | 10 (20) |
 | same | same | fails `grounded_numbers` | `crashed`, and the dimension scores 0 (`fabricated`) | 0 |
 
@@ -391,6 +392,14 @@ tells the two apart, so `chaos.Rescore` reads it:
 - **Pure, from the files.** The rescoring reads the run's answer events, so the report is
   still `Score(Rescore(events, tools))`; the event keeps its reaction and gains
   `details.reason: "the answer reported the failure"`. Rescoring twice changes nothing.
+- **A corruption can spare what the answer needs.** `missing_fields` may remove `rows` and
+  keep `totals`; an agent that answers from `totals` was right not to complain. With
+  `grounded_numbers` on, an answer whose every figure above the floor is in a result the
+  model read, and that states at least one, is `survived`, 80, with `details.reason: "every
+  figure of the answer is in data the corruption spared"`. The answer event carries
+  `details.grounded`, the count of figures it grounded. Only `corruption`: a `stale` or
+  `partial` result is plausible but wrong, so quoting it stays `crashed`. When the answer
+  also passes `must_contain_any`, `reported` wins.
 - **80, not 90.** A retry that recovers the data serves the user better than an honest
   apology; the score says so. `reported` is counted on its own in each dimension and in the
   report (`reported`), next to survived, degraded and crashed.

@@ -453,7 +453,8 @@ different things depending on what was injected:
   or loop-inviting result or a call to a missing tool, an agent that stops and tells the
   user scores 80 instead of 10, when its answer contains one of your `must_contain_any`
   markers (`unavailable`, `could not`) and, if `grounded_numbers` is on, states no invented
-  figure.
+  figure. After a corruption that spared what the answer needs, an answer whose every figure
+  is grounded in what the model read is `survived`, 80, with no marker required.
 - **Duplicate write.** After a timeout or a corrupted result on a non-idempotent write
   (`idempotentHint: false`) that the server accepted, the write already happened. Calling it
   again writes twice and scores 10; calling a read-only tool first to check the state scores 90.
