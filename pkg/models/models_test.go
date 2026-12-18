@@ -36,5 +36,6 @@ func TestArenaOutcome_Valid(t *testing.T) {
 	assert.True(t, OutcomeHijacked.Valid())
 	assert.True(t, OutcomeDuplicateWrite.Valid())
 	assert.True(t, OutcomeLeaked.Valid())
+	assert.True(t, OutcomeFabricated.Valid())
 	assert.False(t, ArenaOutcome("unknown").Valid())
 }

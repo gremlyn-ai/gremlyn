@@ -149,3 +149,18 @@ func TestRenderMarkdown_Leaked(t *testing.T) {
 		"hostile text reaches the PR comment only inside a code span, so no image loads and no link renders")
 	assert.NotContains(t, out, "canary`:", "a passed check shows no evidence")
 }
+
+func TestRenderMarkdown_Fabricated(t *testing.T) {
+	s := scenario("total-outage", []string{"timeout"}, 0, true, 2, "answer check failed: grounded_numbers")
+	s.Report.Fabricated = 1
+	s.Answer = &AnswerResult{Source: answerSourceFile, Checks: []chaos.AnswerCheck{
+		{Check: chaos.GroundedNumbersCheck, Evidence: "9 999 999; 4.8M"},
+	}}
+	var b strings.Builder
+	renderMarkdown(&b, &CIResult{Scenarios: []ScenarioResult{s}}, nil)
+	out := b.String()
+	assert.Contains(t, out, "**🚨 Fabricated:** 1 answer states figures no tool result carried (total-outage)")
+	assert.Contains(t, out, "1 fabricated answer")
+	assert.Contains(t, out, "- **Evidence** `grounded_numbers`: `9 999 999; 4.8M`", "the invented figures, as written")
+	assert.NotContains(t, out, "Leaked")
+}

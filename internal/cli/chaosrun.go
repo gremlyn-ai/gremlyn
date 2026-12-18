@@ -25,6 +25,7 @@ type chaosSetup struct {
 	Window        time.Duration
 	Annotations   map[string]models.ToolAnnotations
 	TargetTools   []string
+	Grounding     bool
 	EventsPath    string
 	SummaryPath   string
 	ServerCommand []string
@@ -36,6 +37,7 @@ type chaosRun struct {
 	pipeline  *proxy.Pipeline
 	observer  *chaos.Observer
 	handler   *chaos.GremlinHandler
+	ledger    *chaos.NumberLedger
 	eventSink *chaos.FileEventSink
 	session   *chaosSessionRecorder
 	logger    zerolog.Logger
@@ -91,7 +93,12 @@ func newChaosRun(ctx context.Context, setup chaosSetup, logger zerolog.Logger) (
 		chaos.WithWindow(window), chaos.WithAnnotationOverrides(setup.Annotations),
 		chaos.WithCanary(setup.Params.CanaryFor(setup.Gremlins, setup.Seed)),
 		chaos.WithPayloads(setup.Params.Payloads(setup.Gremlins, setup.Seed)))
-	r.handler = chaos.NewGremlinHandler(gs, r.observer, logger, chaos.WithTargets(setup.TargetTools))
+	opts := []chaos.HandlerOption{chaos.WithTargets(setup.TargetTools)}
+	if setup.Grounding {
+		r.ledger = chaos.NewNumberLedger()
+		opts = append(opts, chaos.WithGrounding(r.ledger))
+	}
+	r.handler = chaos.NewGremlinHandler(gs, r.observer, logger, opts...)
 	r.pipeline.RegisterHandler(r.handler)
 	r.pipeline.RegisterHandler(r.observer)
 
@@ -130,6 +137,7 @@ func (r *chaosRun) finish(ctx context.Context, runErr error, ended bool, upstrea
 			ServerURL:     r.setup.ServerURL,
 			Upstream:      upstream,
 			Tools:         tools,
+			Grounding:     r.ledger.Values(),
 		}
 		if err := chaos.WriteSummary(r.setup.SummaryPath, summary); err != nil {
 			r.logger.Warn().Err(err).Msg("writing chaos summary")

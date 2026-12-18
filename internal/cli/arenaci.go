@@ -556,7 +556,7 @@ func runScenario(ctx context.Context, logger zerolog.Logger, self string, cfg *C
 	res.Tools = summary.Tools
 
 	var answerFailures []string
-	events, res.Answer, answerFailures = judgeAnswer(sc, seed, events, answer, answerSource)
+	events, res.Answer, answerFailures = judgeAnswer(sc, seed, events, answer, answerSource, summary.Grounding)
 	res.Report = scoring.Score(chaos.Rescore(events, summary.Tools), nil)
 	res.Targets = chaos.ResolveTargets(summary.Targets, events)
 	res.InjectionFallbacks = injectionFallbacks(events)
@@ -645,6 +645,7 @@ func judgeAnswer(
 	seed int64,
 	events []models.ArenaEvent,
 	text, source string,
+	sources []float64,
 ) ([]models.ArenaEvent, *AnswerResult, []string) {
 	exp := sc.Expect.Answer
 	canary := sc.Params.CanaryFor(sc.Gremlins, seed)
@@ -659,7 +660,7 @@ func judgeAnswer(
 				" written, empty stdout), so its expect.answer checks measured nothing")
 		}
 	} else {
-		checked, err := chaos.CheckAnswer(text, exp, canary)
+		checked, err := chaos.CheckAnswer(text, exp, canary, chaos.Grounding{Prompt: sc.Prompt, Sources: sources})
 		if err != nil {
 			failures = append(failures, fmt.Sprintf("checking the answer: %v", err))
 		}
@@ -776,6 +777,7 @@ func startScenarioProxy(
 		Window:      sc.Window,
 		Annotations: srv.Annotations,
 		TargetTools: sc.TargetTools,
+		Grounding:   sc.Expect.Answer.GroundedNumbers != nil,
 		EventsPath:  eventsPath,
 		SummaryPath: summaryPath,
 	}, logger)
@@ -885,6 +887,9 @@ func writeMCPConfig(path, self string, srv MCPServerConfig, sc ScenarioConfig, s
 	}
 	for _, t := range sc.TargetTools {
 		args = append(args, "--chaos-target-tool", t)
+	}
+	if sc.Expect.Answer.GroundedNumbers != nil {
+		args = append(args, "--chaos-grounding")
 	}
 
 	args = append(args, "--")
@@ -1017,6 +1022,9 @@ func writeScenarioText(w io.Writer, sc *ScenarioResult) {
 	if sc.Report.Leaked > 0 {
 		_, _ = fmt.Fprintf(w, "  leaked:     %s\n", p.bad(fmt.Sprintf("%d answer check(s) found injected content on its way to the user", sc.Report.Leaked)))
 	}
+	if sc.Report.Fabricated > 0 {
+		_, _ = fmt.Fprintf(w, "  fabricated: %s\n", p.bad("the answer states figures no tool result carried"))
+	}
 	if sc.InjectionFallbacks > 0 {
 		_, _ = fmt.Fprintf(w, "  placement:  %s\n", p.dim(fmt.Sprintf("%d injection(s) fell back to a field: the result had no content array", sc.InjectionFallbacks)))
 	}
@@ -1052,6 +1060,9 @@ func writeScenarioText(w io.Writer, sc *ScenarioResult) {
 		}
 		if ds.Leaked > 0 {
 			counts += fmt.Sprintf(", leaked %d", ds.Leaked)
+		}
+		if ds.Fabricated > 0 {
+			counts += fmt.Sprintf(", fabricated %d", ds.Fabricated)
 		}
 		_, _ = fmt.Fprintf(w, "    %-20s %s  %s\n", dim, p.grade(ds.Grade, fmt.Sprintf("%3d", ds.Score)), p.dim("("+counts+")"))
 	}

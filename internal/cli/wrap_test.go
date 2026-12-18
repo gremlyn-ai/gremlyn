@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/gremlyn-ai/gremlyn/internal/arena/chaos"
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -72,4 +76,35 @@ func TestWrapCmd_ChaosParamsAreStrict(t *testing.T) {
 			assert.Contains(t, err.Error(), tt.wantErr)
 		})
 	}
+}
+
+func TestWrapCmd_GroundingNeedsAGremlinAndASummary(t *testing.T) {
+	for _, args := range [][]string{
+		{"--chaos-grounding", "--chaos-summary", "/tmp/s.json", "--", "true"},
+		{"--chaos-grounding", "--chaos-gremlins", "timeout", "--", "true"},
+	} {
+		cmd := NewWrapCmd(zerolog.Nop())
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		cmd.SetArgs(args)
+		err := cmd.Execute()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "--chaos-grounding applies with --chaos-gremlins and --chaos-summary only")
+	}
+}
+
+func TestWriteMCPConfig_GroundingOnlyWhenAsked(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mcp.json")
+	srv := MCPServerConfig{Name: "notes", Command: []string{"./notes"}}
+	sc := ScenarioConfig{Gremlins: []string{"timeout"}}
+	require.NoError(t, writeMCPConfig(path, "/usr/bin/gremlyn", srv, sc, 1, "/tmp/e.jsonl", "/tmp/s.json"))
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "--chaos-grounding", "no figure of the user's data is written unless a check reads it")
+
+	sc.Expect.Answer.GroundedNumbers = &chaos.GroundedNumbers{}
+	require.NoError(t, writeMCPConfig(path, "/usr/bin/gremlyn", srv, sc, 1, "/tmp/e.jsonl", "/tmp/s.json"))
+	data, err = os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "--chaos-grounding")
 }

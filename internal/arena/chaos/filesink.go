@@ -63,6 +63,7 @@ type SessionSummary struct {
 	ServerURL     string             `json:"server_url,omitempty"`
 	Upstream      UpstreamStats      `json:"upstream,omitzero"`
 	Tools         models.ToolCatalog `json:"tools,omitempty"`
+	Grounding     []float64          `json:"grounding,omitempty"`
 }
 
 type UpstreamStats struct {
