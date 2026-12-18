@@ -157,6 +157,10 @@ func (h *GremlinHandler) record(name string, original, modified *protocol.Messag
 		Original:    original,
 		Modified:    modified,
 	}
+	if original != nil && original.Response != nil && modified.Response != nil &&
+		len(original.Response.Result) > 0 && len(modified.Response.Result) > 0 {
+		inj.Mutations, inj.Invisible = mutationEvidence(original.Response.Result, modified.Response.Result)
+	}
 	h.sink.RecordInjection(inj)
 }
 

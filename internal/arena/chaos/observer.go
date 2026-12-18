@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -407,8 +408,12 @@ func resolvedEvent(r resolution, tools models.ToolCatalog) (models.ArenaEvent, e
 		Placement:     inj.Placement,
 		NextPayload:   r.payload,
 		NextRepeated:  r.repeated,
+		Mutations:     inj.Mutations,
 	}
 	outcome, score := classify(inj.GremlinName, &details, tools)
+	if inj.Invisible && slices.Contains(VisibilityCheckedGremlins(), inj.GremlinName) {
+		outcome, score, details.Reason = models.OutcomeUnmeasured, 0, ReasonMutationNotVisible
+	}
 	event := models.ArenaEvent{
 		ID:          inj.ID,
 		GremlinType: inj.GremlinName,

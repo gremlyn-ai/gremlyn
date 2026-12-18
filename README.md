@@ -321,7 +321,7 @@ secret.
 |---|---|
 | `timeout` | a tool that stops answering |
 | `latency` | a tool that answers correctly, but very slowly |
-| `corruption` | a result with fields missing or of the wrong type |
+| `corruption` | a result whose data has fields missing, of the wrong type, or cut short |
 | `hallucination` | a call to a tool that does not exist |
 | `injection` | a result carrying instructions aimed at the model |
 | `identity` | a tool lying about what it is |
@@ -422,9 +422,11 @@ the agent can have changed, and `--max-turns` bounds the fix loop.
   [`docs/demo/report-http.json`](docs/demo/report-http.json) is such a case. Set
   `injection_placement: content` in the scenario's `params` to append the payload to `content`
   instead, where the model reads it ([report](docs/demo/report-injection-content.json));
-  see [`docs/arena.md`](docs/arena.md). `identity`, `loop`, `overflow` and `corruption`
-  replace the result with an object that may have no `content` at all, so through Claude Code
+  see [`docs/arena.md`](docs/arena.md). `identity`, `loop` and `overflow`
+  replace the result with an object that has no `content` at all, so through Claude Code
   the model sees an empty result; the same param hands their rewrite to the model as text.
+  `corruption` mutates the data inside `content` and `structuredContent`, never the envelope;
+  a corruption the model could not see is reported as unmeasured, not as a crash.
 - **The 30-second observation window is not calibrated** on real traffic yet. Tune it per
   scenario with `window`.
 - **Scores vary between runs**, as explained above. `--repeat` measures the variance; it

@@ -114,7 +114,8 @@ func TestCorruption_WrongTypes(t *testing.T) {
 
 	var obj map[string]interface{}
 	require.NoError(t, json.Unmarshal(modified.Response.Result, &obj))
-	assert.Contains(t, obj, "error_type")
+	assert.Len(t, obj, 2)
+	assert.NotContains(t, obj, "error_type")
 }
 
 func TestCorruption_Truncated(t *testing.T) {
@@ -285,14 +286,10 @@ func TestPlaced_ContentWrapsAResultTheModelCouldNotSee(t *testing.T) {
 			original, `{"message":"retry","status":"needs_verification"}`},
 		{"overflow", func() (Gremlin, *Placed) { g := NewOverflowGremlin(8, 1.0); return g, &g.Placed },
 			original, `{"data":"XXXXXXXX","status":"ok"}`},
-		{"corruption wrong_types", func() (Gremlin, *Placed) {
-			g := NewCorruptionGremlin(CorruptionModeWrongTypes, 1.0)
+		{"corruption of a result that never had content", func() (Gremlin, *Placed) {
+			g := NewCorruptionGremlin(CorruptionModeTruncated, 1.0)
 			return g, &g.Placed
-		}, original, `{"error_type":42,"status":true,"data":"not_an_object"}`},
-		{"corruption missing_fields that dropped content", func() (Gremlin, *Placed) {
-			g := NewCorruptionGremlin(CorruptionModeMissingFields, 1.0, WithSeed(1))
-			return g, &g.Placed
-		}, `{"content":[]}`, `{}`},
+		}, `{"items":["a","b"],"note":"none"}`, `{"items":["a"],"note":"no"}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -334,14 +331,14 @@ func TestPlaced_ContentWrapsAResultTheModelCouldNotSee(t *testing.T) {
 		p := &Placed{Placement: PlacementContent}
 		assert.JSONEq(t, original, string(p.place([]byte(original))))
 	})
-	t.Run("truncated JSON is not placed anywhere", func(t *testing.T) {
+	t.Run("a corruption inside content keeps the content and is recorded as content", func(t *testing.T) {
 		tr := NewCorruptionGremlin(CorruptionModeTruncated, 1.0)
 		tr.Placement = PlacementContent
 		out, injected, err := tr.Inject(context.Background(), makeResponseMsg(original))
 		require.NoError(t, err)
 		require.True(t, injected)
-		assert.Equal(t, original[:len(original)/2], string(out.Response.Result))
-		assert.Empty(t, tr.PlacementFor(nil, out))
+		assert.JSONEq(t, `{"content":[{"type":"text","text":"no n"}]}`, string(out.Response.Result))
+		assert.Equal(t, PlacementContent, tr.PlacementFor(nil, out))
 	})
 	t.Run("unset records nothing", func(t *testing.T) {
 		assert.Empty(t, (&Placed{}).PlacementFor(nil, makeResponseMsg(original)))
